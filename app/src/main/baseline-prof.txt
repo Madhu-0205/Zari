@@ -1,0 +1,24 @@
+# StyleSaathi 4.0 Baseline Profile
+# Covers critical startup, Compose editorial theme, navigation, recommendation engine, and backend paths.
+
+HSPLcom/example/MainActivity;->**(**)**
+HSPLcom/example/ui/navigation/AppNavigationKt;->**(**)**
+HSPLcom/example/ui/theme/ThemeKt;->**(**)**
+HSPLcom/example/ui/theme/TypeKt;->**(**)**
+HSPLcom/example/ui/components/EditorialComponentsKt;->**(**)**
+HSPLcom/example/ui/components/StyleSaathiCatalogComponentsKt;->**(**)**
+HSPLcom/example/ui/MainViewModel;->**(**)**
+HSPLcom/example/domain/OutfitEngine;->**(**)**
+HSPLcom/example/data/model/CatalogData;->**(**)**
+HSPLcom/example/data/repository/WardrobeRepositoryKt;->**(**)**
+HSPLcom/example/ai/StyleSaathiAiService;->**(**)**
+HSPLcom/example/ui/screens/WelcomeAuthScreenKt;->**(**)**
+HSPLcom/example/ui/screens/TodayScreenKt;->**(**)**
+HSPLcom/example/ui/screens/WardrobeScreenKt;->**(**)**
+HSPLcom/example/ui/screens/DiscoverScreenKt;->**(**)**
+HSPLcom/example/ui/screens/ProductDetailScreenKt;->**(**)**
+HSPLcom/example/ui/screens/AiSaathiScreenKt;->**(**)**
+HSPLcom/example/ui/screens/StyleStudioScreenKt;->**(**)**
+HSPLcom/example/ui/screens/PlannerScreenKt;->**(**)**
+HSPLcom/example/ui/screens/ProfileYouScreenKt;->**(**)**
+HSPLcom/example/ui/screens/WardrobeAnalyticsScreenKt;->**(**)**

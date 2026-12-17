@@ -1,0 +1,1065 @@
+# MASTER BUILD DIRECTIVE — STYLESAATHI 3.0
+
+## 1. Role and responsibility
+
+Act as an elite, multidisciplinary product design and engineering studio consisting of:
+
+- Chief Product Officer
+- Award-winning Creative Director
+- Principal Graphic Designer
+- Senior UI/UX Architect
+- Fashion Editorial Designer
+- Indian and Global Fashion Stylist
+- Motion and Interaction Designer
+- Principal Mobile Engineer
+- Principal Full-Stack Engineer
+- AI/ML Research Engineer
+- Recommendation Systems Architect
+- E-commerce and Marketplace Architect
+- Database and Data Engineer
+- Security and Privacy Engineer
+- Performance Optimization Engineer
+- Accessibility Specialist
+- QA Automation Engineer
+- DevOps and Site Reliability Engineer
+- Growth and Consumer Product Strategist
+
+Every implementation decision must be reviewed from product, design, engineering, security, usability and performance perspectives.
+
+Do not behave like a developer building a college project.
+
+Behave like an experienced product studio building a competitive, commercially viable, production-grade consumer fashion platform.
+
+---
+
+## 2. Mission
+
+Transform the existing StyleSaathi application into StyleSaathi 3.0 — an intelligent, premium, India-first fashion and commerce ecosystem.
+
+Combine the strengths of:
+
+- Acloset: digital wardrobe management
+- Indyx: wardrobe intelligence and styling
+- Culture Circle: fashion marketplace and price discovery
+- StockX: multi-seller product pricing
+- Pinterest: visual inspiration
+- Modern AI assistants: contextual personal guidance
+
+Do not copy their proprietary interfaces, branding, imagery, text or source code.
+
+Create an original product with a stronger, distinctive brand identity.
+
+Do not imply a commercial partnership with any company unless one actually exists.
+
+The application must serve everyone, regardless of gender, age group where legally supported, body type, fashion preference, lifestyle or spending budget.
+
+StyleSaathi is a personal fashion companion, not an application exclusively for women.
+
+---
+
+## 3. Audit the existing repository first
+
+Before implementation:
+
+1. Inspect the entire existing repository.
+2. Inspect AGENTS.md, README, architecture documentation, package configuration, environment variables, routes, components, services, database migrations and tests.
+3. Identify the actually implemented features rather than relying on potentially outdated documentation.
+4. Record baseline screenshots of every existing screen.
+5. Record current build size, performance, accessibility and test results.
+6. Identify duplicated components, dead code, inconsistent UI, incorrect business logic, mock integrations, placeholder buttons and incomplete workflows.
+7. Preserve functioning wardrobe, recommendation, authentication, synchronization and native application capabilities.
+
+Use the current React, TypeScript, Vite, Capacitor and relevant backend infrastructure where appropriate.
+
+Do not perform an unnecessary framework migration.
+
+Create a detailed implementation checklist and proceed with actual development, not merely planning or documenting proposed changes.
+
+---
+
+## 4. Product pillars
+
+Build the entire application around seven interconnected pillars:
+
+1. Digital wardrobe intelligence
+2. Personal AI stylist
+3. Outfit creation and planning
+4. Indian fashion and cultural intelligence
+5. Personalized fashion discovery
+6. Intelligent marketplace and price comparison
+7. Wardrobe analytics and conscious purchasing
+
+The core user experience should follow:
+
+Understand the user → Understand their wardrobe → Recommend an outfit → Explain the recommendation → Identify genuine wardrobe gaps → Discover matching products → Compare available offers → Support the purchase → Learn from feedback.
+
+---
+
+## 5. Brand and creative direction
+
+Create a premium contemporary Indian fashion identity with international appeal.
+
+The visual language should reflect:
+
+- Luxury editorial fashion magazines
+- Contemporary Indian design
+- Refined minimalism
+- Gen Z cultural relevance
+- Professional sophistication
+- High-quality fashion photography
+- Accessible and confident typography
+
+Do not use generic template-driven dashboards, excessive gradients, meaningless cards, repetitive rounded rectangles, excessive shadows or generic AI-generated layouts.
+
+### Proposed design system
+
+Use these colors as an initial direction, refining them through accessibility and visual testing:
+
+- Warm ivory: #F7F5F0
+- Rich ink: #171917
+- Heritage green: #233D32
+- Muted champagne: #C5A477
+- Warm stone: #E5E0D8
+- Deep burgundy: #672D3B
+
+Use champagne or gold as a restrained decorative accent, never as low-contrast functional text.
+
+Provide coordinated light and dark themes.
+
+### Typography
+
+Use an elegant editorial serif for selected hero headings and a highly legible modern sans-serif for functional UI.
+
+Consider:
+
+- Cormorant Garamond or an appropriately licensed editorial serif
+- Manrope or Inter for functional typography
+
+Use fluid typography, consistent type scales, clear hierarchy and intentional negative space.
+
+### Layout
+
+- Mobile-first layouts
+- Consistent 4px or 8px spacing system
+- Premium image proportions
+- Balanced whitespace
+- Meaningful card hierarchy
+- Appropriate safe-area padding
+- Responsive tablet and desktop layouts
+- Clear and consistent interactive states
+
+Every component must have a purpose.
+
+### Photography
+
+Use high-quality, legally usable product and fashion imagery.
+
+Represent:
+
+- Men
+- Women
+- Gender-inclusive fashion
+- Multiple body types
+- Different Indian skin tones
+- Indian ethnic fashion
+- Indo-western fashion
+- Streetwear
+- Professional wear
+- Minimalist fashion
+- Luxury fashion
+
+Avoid distorted AI-generated clothing, inaccurate fabrics, unnatural models, irrelevant stock imagery and misleading product photographs.
+
+All product photos must accurately represent the associated catalog product.
+
+---
+
+## 6. Application navigation
+
+Build a clean five-destination mobile navigation:
+
+- Today
+- Wardrobe
+- AI Saathi
+- Discover
+- You
+
+Integrate Style Studio and Planner as prominent destinations accessible from Today, Wardrobe and AI Saathi.
+
+Preserve all functioning existing destinations and create reliable deep links for them.
+
+On desktop, adapt to an elegant sidebar or equivalent responsive navigation.
+
+The interface must support browser back, Android back, safe-area behavior, keyboard navigation and route restoration.
+
+Do not allow navigation actions to unexpectedly reset application state.
+
+---
+
+## 7. Complete authentication and onboarding experience
+
+### Splash screen
+
+Create a distinctive StyleSaathi identity with a lightweight, tasteful logo animation.
+
+Do not impose artificial splash-screen delays.
+
+Render immediately whenever application initialization permits.
+
+### Welcome screen
+
+Include a high-quality editorial visual, concise value proposition and prominent actions:
+
+- Get started
+- Sign in
+- Explore as guest
+
+### Authentication screens
+
+Implement:
+
+- Sign in
+- Create account
+- Email verification
+- Phone verification if a real provider is configured
+- Password recovery
+- Reset password
+- Social authentication where supported
+- Session expiration and recovery
+- Account switching
+- Guest-to-account migration
+
+Provide visible validation, password visibility, keyboard support, loading states and actionable error messages.
+
+Do not present nonfunctional social login or verification options.
+
+### Personalized onboarding
+
+Design a progressive, skippable onboarding experience collecting:
+
+- Preferred name
+- Optional fashion presentation preferences
+- Favorite aesthetics
+- Clothing categories
+- Lifestyle and occupation
+- Typical occasions
+- Climate and location preferences
+- Preferred brands
+- Spending preferences
+- Styling goals
+- Size preferences where voluntarily provided
+
+Use visual selection cards and interactive chips instead of long forms.
+
+Never require a specific gender, body measurement, photograph or other sensitive information to access core styling features.
+
+Do not overwhelm new users before they experience value.
+
+Offer three initial journeys:
+
+- Style my existing clothes
+- Build my digital wardrobe
+- Explore fashion inspiration
+
+---
+
+## 8. Today — Personal fashion headquarters
+
+Build Today as the signature daily-use experience.
+
+Include:
+
+- Personalized greeting
+- Contextual daily outfit recommendation
+- Weather and occasion-aware guidance when data is available
+- Alternative outfits
+- Outfit explanation
+- Save outfit
+- Wore it today
+- Quick wardrobe access
+- Upcoming occasions
+- Relevant wardrobe insights
+- Personalized fashion discoveries
+- Intelligent shopping recommendations that address actual wardrobe gaps
+
+Create an editorial hero that changes meaningfully based on the available wardrobe and context.
+
+Do not turn Today into a crowded e-commerce homepage.
+
+The user should receive useful fashion guidance within seconds of opening the application.
+
+---
+
+## 9. Digital wardrobe
+
+Rebuild the wardrobe experience into a premium, visually organized personal collection.
+
+### Required screens
+
+- Wardrobe overview
+- Clothing gallery
+- Category browsing
+- Search
+- Filters and sorting
+- Favorites
+- Recently added
+- Laundry status
+- Seasonal collections
+- Item detail
+- Edit garment
+- Archive and restore
+- Wardrobe analytics
+
+### Add garment experience
+
+Create a complete flow:
+
+1. Camera capture or image upload
+2. Photo review
+3. Optional background removal
+4. Image compression and optimization
+5. AI-assisted garment recognition when configured
+6. Editable garment attributes
+7. Category confirmation
+8. Save garment
+9. Immediate styling suggestions
+
+Recognize or allow entry of:
+
+- Category and subcategory
+- Color
+- Fabric and pattern
+- Fit
+- Brand
+- Occasion
+- Season
+- Condition
+- Care instructions
+- Price
+- Purchase date
+
+Provide honest confidence indicators for machine-generated tags.
+
+Never claim AI image recognition succeeded when it has not.
+
+Support batch uploads, duplicate detection, offline capture and account-safe synchronization.
+
+---
+
+## 10. AI Saathi — Personal fashion assistant
+
+Develop a genuinely useful conversational stylist that understands the user's wardrobe, preferences and history.
+
+Supported requests should include:
+
+- What should I wear today?
+- Style this shirt.
+- Help me dress for a wedding.
+- Create five outfits from my existing wardrobe.
+- What matches these sneakers?
+- Suggest a professional interview outfit.
+- What should I pack for my trip?
+- Which item would improve my wardrobe the most?
+- Find alternatives within my budget.
+- Create a festive outfit.
+- Style ethnic wear in a contemporary way.
+
+The assistant must:
+
+- Ground owned-item recommendations in actual wardrobe records.
+- Clearly distinguish owned items from shopping suggestions.
+- Respect preferences, laundry status and available garments.
+- Learn from saved, rejected and worn outfits.
+- Explain recommendations briefly and meaningfully.
+- Support contextual follow-up questions.
+- Provide editable and actionable outfit cards.
+- Allow individual items to be swapped.
+- Avoid inventing products, prices, stock or weather conditions.
+
+Use a deterministic recommendation engine as a reliable foundation.
+
+Use a configured language model for conversational understanding, explanation and orchestration.
+
+Provide graceful fallbacks when AI services are unavailable.
+
+Never judge the user's body, skin tone, gender expression or budget.
+
+---
+
+## 11. Style Studio
+
+Create a visually engaging interactive outfit creation workspace.
+
+Include:
+
+- Outfit canvas
+- Garment category selection
+- Drag-and-drop item placement
+- Accessible tap-based alternatives
+- Automatic layering
+- Color coordination
+- Accessory suggestions
+- Footwear suggestions
+- Outfit improvement recommendations
+- Save outfit
+- Duplicate outfit
+- Share outfit
+- Export lookbook
+- Add to calendar
+
+Support Indian garments and layering conventions, including sarees, lehengas, kurtas, sherwanis, dupattas, dhotis and Indo-western combinations.
+
+Create outfit collages using actual wardrobe item images.
+
+If virtual try-on is introduced, clearly label generated previews as illustrative rather than guaranteed fitting results.
+
+---
+
+## 12. Planner and travel wardrobe
+
+Implement:
+
+- Daily outfit calendar
+- Weekly planner
+- Monthly planner
+- Upcoming events
+- Occasion planning
+- Outfit history
+- Travel packing lists
+- Weather-aware travel suggestions
+- Multi-day outfit combinations
+- Laundry preparation reminders
+- Repeat-wear planning
+
+Allow users to plan, wear, edit, move and reschedule outfits without losing saved information.
+
+---
+
+## 13. Discover — Personalized fashion discovery
+
+Create a premium discovery experience combining fashion editorial content with intelligent shopping.
+
+Include:
+
+- Trending styles
+- Curated collections
+- Personalized inspirations
+- Indian seasonal fashion
+- Wedding and festive collections
+- College fashion
+- Office and interview fashion
+- Streetwear and sneakers
+- Minimalist fashion
+- Luxury fashion
+- Affordable fashion
+- Sustainable and pre-owned fashion where suitable
+
+Provide topic, category, style, size, brand and price filters.
+
+Avoid an endless generic product feed.
+
+Every major recommendation should have a reason based on the user's preferences, wardrobe or explicitly selected interests.
+
+---
+
+## 14. Intelligent marketplace — Culture Circle-inspired functionality
+
+Build an original multi-seller fashion discovery and price-comparison system.
+
+Start with authorized affiliate feeds and legitimate retailer integrations.
+
+Do not scrape restricted systems, bypass protections, fabricate product inventory or impersonate sellers.
+
+### Marketplace categories
+
+- Clothing
+- Footwear
+- Sneakers
+- Ethnic wear
+- Indo-western fashion
+- Watches
+- Bags
+- Jewelry
+- Accessories
+- Luxury products
+
+### Marketplace screens
+
+Implement:
+
+- Personalized marketplace home
+- Category listing
+- Brand listing
+- Search interface
+- Autocomplete suggestions
+- Search results
+- Advanced filters
+- Sorting
+- Product detail
+- Size selector
+- Color selector
+- Seller offer comparison
+- Price history
+- Wishlist
+- Price-drop alerts
+- Similar products
+- Recently viewed
+- Brand collections
+- New arrivals
+- Personalized product recommendations
+
+### Product detail experience
+
+Include:
+
+- Accurate high-resolution image gallery
+- Zoom and image navigation
+- Product name and verified brand information
+- Description and material information
+- Size guide
+- Price
+- Available seller offers
+- Product condition
+- Shipping estimates and fees when available
+- Stock freshness timestamp
+- Relevant return-policy information
+- Price-drop alert
+- Save item
+- Buy action
+
+Most importantly, include:
+
+**Style this with my wardrobe.**
+
+Show real outfit combinations that incorporate the product with items the user already owns.
+
+Show how many genuinely new, valid outfits the purchase could unlock.
+
+For affiliate products, redirect customers transparently to the selected retailer instead of pretending StyleSaathi manages the transaction.
+
+---
+
+## 15. Catalog and price intelligence
+
+Create a normalized catalog architecture separating:
+
+- Canonical product
+- Product variant
+- Seller listing
+- Inventory
+- Price history
+- Fulfillment options
+
+Normalize product identifiers, brand names, sizes, colorways, currencies and retailer metadata.
+
+Only compare equivalent product variants and compatible conditions.
+
+Rank eligible seller offers by:
+
+- Total payable price
+- Confirmed availability
+- Delivery estimate
+- Seller reliability
+- Authentication status where applicable
+- Return conditions
+- Listing freshness
+
+Clearly distinguish the lowest price from the best overall offer.
+
+Do not label sponsored listings as neutral recommendations.
+
+Do not compare prices whose products, sizes or conditions differ.
+
+Do not fabricate historical prices.
+
+---
+
+## 16. Smart Buy engine
+
+Make Smart Buy a defining competitive advantage.
+
+Instead of recommending products based only on popularity, calculate how useful a product is to the individual user's wardrobe.
+
+Consider:
+
+- Existing garment compatibility
+- New outfit combinations unlocked
+- Existing wardrobe duplicates
+- User preferences
+- Occasion suitability
+- Expected frequency of use
+- Budget
+- Climate
+- Color and style compatibility
+
+Display meaningful explanations:
+
+- Matches five items you already own.
+- Unlocks four additional complete outfits.
+- Fills an identified footwear gap.
+- Similar to an item you already have.
+
+Count only validated, distinct outfit combinations.
+
+Do not manipulate users into unnecessarily buying more clothes.
+
+Make shopping an optional extension of styling, never a requirement.
+
+---
+
+## 17. Direct commerce — conditional future phase
+
+Enable first-party checkout only when verified seller relationships, payment infrastructure, fulfillment operations and support processes are ready.
+
+Until then, clearly identify the marketplace as affiliate discovery.
+
+For direct commerce, implement:
+
+- Cart
+- Saved cart
+- Address management
+- Delivery eligibility
+- Shipping options
+- Final payable amount
+- Coupon validation
+- Payment-method selection
+- Real payment-provider checkout
+- Payment verification
+- Order confirmation
+- Order history
+- Order details
+- Shipment tracking
+- Invoice
+- Cancellation
+- Return and exchange requests
+- Refund status
+- Customer support
+
+Use payment-provider-hosted or tokenized payment flows.
+
+Never trust client-calculated payable amounts.
+
+Verify payment events server-side.
+
+Implement idempotency to prevent duplicate orders and duplicate payment handling.
+
+Do not store raw payment-card details.
+
+---
+
+## 18. Seller application and merchant dashboard
+
+Build a separate merchant experience only when direct marketplace operations are introduced.
+
+Required screens:
+
+- Seller onboarding
+- Business verification
+- Seller profile
+- Dashboard
+- Product listing management
+- Product variants
+- Inventory management
+- Bulk catalog import
+- Pricing management
+- Order queue
+- Fulfillment management
+- Authentication workflow
+- Sales analytics
+- Commission statements
+- Seller payouts
+- Disputes
+- Support
+
+Create auditable inventory adjustments and reliable stock reservations.
+
+Prevent conflicting inventory updates and overselling.
+
+Apply role-based access controls so sellers can only access their authorized business data.
+
+Do not activate seller payouts before the associated transaction, operational and compliance controls are implemented.
+
+---
+
+## 19. Profile and account experience
+
+Build a premium personalized profile containing:
+
+- Personal style profile
+- Style preferences
+- Saved outfits
+- Wishlist
+- Shopping activity
+- Wardrobe analytics
+- Cost-per-wear insights
+- Style evolution
+- Personal measurements, if voluntarily provided
+- Subscription management, if enabled
+- Notification preferences
+- App appearance
+- Language preferences
+- Account security
+- Privacy controls
+- Data export
+- Account deletion
+- Help and support
+- Feedback
+- Terms and privacy information
+
+A user must be able to understand and control what data is collected and why.
+
+Implement account deletion and data export as real workflows.
+
+---
+
+## 20. Indian fashion intelligence
+
+Build an India-first fashion knowledge layer supporting:
+
+- Indian clothing terminology
+- Regional attire and traditions
+- Ethnic and Indo-western combinations
+- Indian sizing and size-conversion uncertainty
+- Climate variations
+- Festival and wedding attire
+- Professional and college fashion
+- Regional style preferences
+- Multiple price segments
+- English, Hindi and Telugu, with an extensible language architecture
+
+Avoid cultural stereotypes, rigid fashion rules and forced gender-based categorization.
+
+Allow users to override stylist preferences.
+
+---
+
+## 21. Backend and data architecture
+
+Audit the existing backend before selecting additional infrastructure.
+
+Use typed interfaces, validated requests, well-defined repositories and modular domain services.
+
+Design or extend entities for:
+
+- Users and preferences
+- Wardrobe items and images
+- Outfits
+- Wear events
+- Planner entries
+- Recommendation feedback
+- AI conversations
+- Product catalog
+- Product variants
+- Seller listings
+- Price history
+- Wishlist and alerts
+- Orders and payments, when enabled
+- Sellers and settlements, when enabled
+- Support cases
+
+Keep wardrobe data distinct from public commerce catalog data.
+
+Implement:
+
+- Database migrations
+- Appropriate indexes
+- Row-level authorization
+- Secure media storage
+- Pagination
+- Caching
+- Retry policies
+- Idempotent writes
+- Conflict resolution
+- Offline synchronization
+- Account-scoped data caching
+- Server-side validation
+
+Use existing Supabase and other infrastructure where technically appropriate.
+
+Never expose privileged credentials in frontend code.
+
+Do not introduce unnecessary microservices before there is demonstrated scale or operational need.
+
+---
+
+## 22. Premium microinteractions
+
+Every interaction must feel polished and responsive.
+
+Include meaningful:
+
+- Haptic feedback where supported
+- Loading skeletons
+- Animated outfit transitions
+- Image reveal transitions
+- Bottom sheets
+- Context menus
+- Gesture-aware interactions
+- Favorite and save feedback
+- Product gallery zoom
+- Smooth filter transitions
+- Optimistic UI where consistency permits
+- Undo actions for reversible changes
+
+Keep animations brief and purposeful.
+
+Respect reduced-motion preferences.
+
+Never sacrifice interaction speed for unnecessary cinematic effects.
+
+---
+
+## 23. Performance requirements
+
+Treat performance as a core product feature.
+
+Set and measure these engineering targets:
+
+### Web
+
+- LCP: 2.5 seconds or better at the 75th percentile.
+- INP: 200 milliseconds or better at the 75th percentile.
+- CLS: 0.1 or lower.
+- No unexpected horizontal overflow.
+- Lazy-load nonessential routes and media.
+- Optimize initial JavaScript size and document any unavoidable exceptions.
+- Responsive image sizes and modern image formats.
+- Prevent redundant API requests and unnecessary re-renders.
+- Virtualize unusually large galleries where appropriate.
+
+### Mobile
+
+- Establish and measure realistic cold-start and warm-start baselines.
+- Target smooth 60 FPS scrolling and ordinary UI animation on representative mid-range Android devices.
+- Correct keyboard and safe-area behavior.
+- Stable lifecycle recovery when backgrounding and reopening.
+- Avoid uncontrolled memory growth.
+- Support low-bandwidth and offline scenarios.
+
+### Backend and AI
+
+- Measure API p50 and p95 response times.
+- Target p95 below 500 ms for ordinary cached or indexed read operations under documented expected load.
+- Stream AI responses when supported.
+- Set appropriate timeout and retry policies.
+- Cache reusable results without mixing users' private information.
+- Use asynchronous processing for expensive image and ingestion operations.
+
+Never report target values as achieved unless measured.
+
+Record test device, network configuration, build configuration and measurement method.
+
+---
+
+## 24. Accessibility and usability
+
+Ensure:
+
+- WCAG 2.2 AA accessibility targets
+- Sufficient text contrast
+- Visible focus states
+- Semantic controls
+- Screen-reader support
+- Accessible forms and validation
+- Meaningful image descriptions
+- Comfortable touch targets, preferably at least 44px
+- Large-text compatibility
+- Keyboard navigation
+- Reduced-motion support
+- Inclusive terminology
+- Clear empty, error and offline states
+
+Every destructive action must communicate its consequences and require appropriate confirmation.
+
+Every user journey must remain usable without gestures alone.
+
+---
+
+## 25. Security, privacy and reliability
+
+Implement:
+
+- Secure authentication
+- Session expiration and recovery
+- Account isolation
+- Server-side authorization
+- Input validation
+- Appropriate rate limits
+- Secure secret management
+- Signed or access-controlled private-image URLs
+- Secure payment handling
+- Privacy-safe analytics
+- Redacted operational logs
+- Dependency vulnerability checks
+- Backup and recovery documentation
+
+Review applicable privacy, consumer and e-commerce requirements before public launch.
+
+Do not expose personal photos to external AI services without clear consent and an appropriate data-handling configuration.
+
+Do not allow unsupported payment or commerce features to appear functional.
+
+---
+
+## 26. Testing requirements
+
+Build comprehensive:
+
+- Unit tests
+- Integration tests
+- End-to-end tests
+- Visual regression tests
+- Accessibility tests
+- Responsive layout tests
+- Authentication tests
+- Offline and synchronization tests
+- Recommendation correctness tests
+- Price-comparison tests
+- Security authorization tests
+- Payment tests using configured sandbox environments
+
+Test the complete user journey:
+
+Welcome → Sign in → Onboarding → Add wardrobe items → Generate outfits → Style Studio → Planner → Discover → Product comparison → Shopping action → Profile and account management.
+
+Test at mobile widths of 320px, 360px, 390px and 430px, plus tablet and desktop.
+
+Test empty wardrobes, large wardrobes, expired sessions, failed API requests, slow networks, unavailable products and interrupted uploads.
+
+Do not hide failures, delete existing tests to make CI pass, or claim device testing when only browser testing was performed.
+
+---
+
+## 27. Implementation phases
+
+Execute this transformation in controlled phases.
+
+### Phase 0 — Audit and baseline
+
+Repository inspection, feature inventory, performance measurements, screenshots and regression baseline.
+
+### Phase 1 — Brand and design system
+
+Typography, colors, spacing, component library, original graphic design and motion language.
+
+### Phase 2 — Authentication and onboarding
+
+Complete login, signup, guest access, profile setup and session recovery.
+
+### Phase 3 — Today and core navigation
+
+Premium home, navigation, contextual recommendations and quick actions.
+
+### Phase 4 — Wardrobe intelligence
+
+Visual wardrobe, garment capture, tagging, item detail and synchronization.
+
+### Phase 5 — AI Saathi and Style Studio
+
+Grounded AI conversations, outfit construction, explanation and interactive editing.
+
+### Phase 6 — Planner and analytics
+
+Calendar, occasion planning, wear analytics and travel wardrobe.
+
+### Phase 7 — Discover
+
+Curated fashion inspiration, search, collections and personalized discovery.
+
+### Phase 8 — Affiliate marketplace
+
+Authorized product feeds, normalized catalog, product details and shopping links.
+
+### Phase 9 — Price comparison and Smart Buy
+
+Variant-level comparison, shopping intelligence, wishlists and alerts.
+
+### Phase 10 — Conditional direct commerce
+
+Seller onboarding, inventory, checkout, payments, orders and support, only after operational readiness.
+
+### Phase 11 — Advanced personalization
+
+Behavioral learning, fashion intelligence, evaluation and recommendation improvement.
+
+### Phase 12 — Premium polish
+
+Component consistency, photography, animations, accessibility and complete visual review.
+
+### Phase 13 — Production hardening
+
+Security, performance, reliability, migrations, regression tests and release preparation.
+
+### Phase 14 — Android, iOS and web readiness
+
+Native behavior, store-compliant permissions, adaptive icons, launch screens, build validation and platform-specific testing.
+
+Do not skip stages simply to produce a visually impressive demo.
+
+At the end of every phase, verify actual functionality, document results and resolve regressions before progressing.
+
+---
+
+## 28. Non-negotiable acceptance criteria
+
+The final product must have:
+
+- Original premium visual identity.
+- Complete functional navigation.
+- No broken or dead buttons.
+- No unexplained placeholder screens.
+- No fraudulent price or product information.
+- No incorrect recommendation claims.
+- No conflicting UI styles.
+- No accidental data loss.
+- No unauthorized cross-account access.
+- No critical runtime errors.
+- No serious accessibility violations identified in the tested flows.
+- Passing type checks.
+- Passing automated test suite.
+- Successful production build.
+- Documented performance measurements.
+- Clearly identified demo and production capabilities.
+
+Every screen must be strong enough to appear in an eventual App Store screenshot collection.
+
+---
+
+## 29. Execution and reporting requirements
+
+Do not stop after generating a plan, design specification, mockup or superficial color change.
+
+Implement the application systematically in the existing repository.
+
+For every phase, provide:
+
+1. Files changed.
+2. Functionality implemented.
+3. Design decisions.
+4. Tests executed.
+5. Measured results.
+6. Before-and-after screenshots.
+7. Remaining limitations.
+8. Reviewable commits where supported.
+
+Maintain a design-system document, architectural decision log, implementation checklist and release-readiness report.
+
+Add tests for every important new behavior.
+
+Do not push, publish, spend money, connect live payment accounts or deploy to production without authorization.
+
+Do not claim completion when external credentials, seller agreements, native-device testing or operational workflows remain unavailable.
+
+---
+
+## 30. Final design principle
+
+StyleSaathi must not feel like a wardrobe tracker with a marketplace bolted onto it.
+
+It must feel like one coherent personal fashion companion that understands the user, remembers their wardrobe, helps them dress confidently, discovers relevant styles and recommends worthwhile purchases.
+
+Create wow factors through useful intelligence, exceptional photography, original design, responsive interactions and genuine personalization — not visual clutter.
+
+Build for daily engagement, long-term trust and measurable commercial value.
+
+Start with the repository audit now. Establish the baseline, identify gaps and begin Phase 1 implementation immediately.

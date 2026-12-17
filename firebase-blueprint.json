@@ -1,0 +1,161 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User style preferences, voluntary sizing, onboarding state, and account metadata",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated user UID" },
+        "preferredName": { "type": "string", "description": "User display or preferred name" },
+        "presentationPreference": { "type": "string", "description": "Optional fashion presentation preference" },
+        "aesthetics": { "type": "array", "description": "Selected aesthetic tags" },
+        "categories": { "type": "array", "description": "Preferred clothing categories" },
+        "lifestyle": { "type": "string", "description": "Lifestyle or occupation" },
+        "occasions": { "type": "array", "description": "Typical occasions" },
+        "climateCity": { "type": "string", "description": "City or climate context" },
+        "preferredBrands": { "type": "array", "description": "Preferred fashion brands" },
+        "spendingTier": { "type": "string", "description": "Spending comfort tier" },
+        "stylingGoals": { "type": "array", "description": "Personal styling goals" },
+        "sizeTop": { "type": "string", "description": "Optional top size" },
+        "sizeBottom": { "type": "string", "description": "Optional bottom size" },
+        "sizeFootwear": { "type": "string", "description": "Optional footwear size" },
+        "initialJourney": { "type": "string", "description": "Initial onboarding journey choice" },
+        "onboardingCompleted": { "type": "boolean", "description": "Whether onboarding was completed or skipped" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "preferredName", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "Garment": {
+      "title": "Garment",
+      "description": "A digital wardrobe garment belonging to a user",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "subcategory": { "type": "string" },
+        "color": { "type": "string" },
+        "colorHex": { "type": "integer" },
+        "fabric": { "type": "string" },
+        "pattern": { "type": "string" },
+        "fit": { "type": "string" },
+        "brand": { "type": "string" },
+        "occasions": { "type": "array" },
+        "seasons": { "type": "array" },
+        "condition": { "type": "string" },
+        "careInstructions": { "type": "string" },
+        "priceInr": { "type": "integer" },
+        "purchaseDate": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "inLaundry": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "wearCount": { "type": "integer" },
+        "lastWornDate": { "type": "string" },
+        "imageUri": { "type": "string" },
+        "drawableKey": { "type": "string" },
+        "aiConfidence": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "category", "color", "colorHex", "favorite", "inLaundry", "archived", "wearCount", "createdAt", "updatedAt"]
+    },
+    "SavedOutfit": {
+      "title": "SavedOutfit",
+      "description": "A curated or AI-recommended outfit composed of user garments",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "occasion": { "type": "string" },
+        "garmentIds": { "type": "array" },
+        "explanation": { "type": "string" },
+        "styleNotes": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "wearCount": { "type": "integer" },
+        "source": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "occasion", "garmentIds", "favorite", "wearCount", "source", "createdAt", "updatedAt"]
+    },
+    "PlannerEntry": {
+      "title": "PlannerEntry",
+      "description": "A scheduled daily, occasion, or travel packing outfit entry",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "occasion": { "type": "string" },
+        "outfitId": { "type": "string" },
+        "outfitTitle": { "type": "string" },
+        "garmentIds": { "type": "array" },
+        "worn": { "type": "boolean" },
+        "tripName": { "type": "string" },
+        "destinationCity": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateKey", "occasion", "outfitTitle", "worn", "createdAt", "updatedAt"]
+    },
+    "WishlistEntry": {
+      "title": "WishlistEntry",
+      "description": "Saved marketplace product and optional price-drop alert target",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "brand": { "type": "string" },
+        "variantLabel": { "type": "string" },
+        "targetPriceInr": { "type": "integer" },
+        "currentBestPriceInr": { "type": "integer" },
+        "alertEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "productId", "productName", "brand", "targetPriceInr", "currentBestPriceInr", "alertEnabled", "createdAt", "updatedAt"]
+    },
+    "RecommendationFeedback": {
+      "title": "RecommendationFeedback",
+      "description": "User feedback event on recommended outfits for personalization",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "outfitSignature": { "type": "string" },
+        "action": { "type": "string", "enum": ["SAVED", "WORN", "REJECTED"] },
+        "occasion": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "outfitSignature", "action", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user style profile and onboarding preferences"
+    },
+    "/users/{userId}/garments/{garmentId}": {
+      "schema": { "$ref": "#/entities/Garment" },
+      "description": "User digital wardrobe garments"
+    },
+    "/users/{userId}/outfits/{outfitId}": {
+      "schema": { "$ref": "#/entities/SavedOutfit" },
+      "description": "User saved and AI-curated outfits"
+    },
+    "/users/{userId}/planner/{entryId}": {
+      "schema": { "$ref": "#/entities/PlannerEntry" },
+      "description": "Daily, occasion, and travel wardrobe planner entries"
+    },
+    "/users/{userId}/wishlist/{wishlistId}": {
+      "schema": { "$ref": "#/entities/WishlistEntry" },
+      "description": "User marketplace wishlist and price-drop alerts"
+    },
+    "/users/{userId}/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/RecommendationFeedback" },
+      "description": "User recommendation feedback signals"
+    }
+  }
+}

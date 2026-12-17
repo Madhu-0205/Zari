@@ -1,0 +1,680 @@
+package com.example.ui.navigation
+
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.ai.StyleSaathiAiService
+import com.example.core.AppThemeMode
+import com.example.core.localizedCopy
+import com.example.data.preferences.AppPreferences
+import com.example.data.preferences.UserPreferencesStore
+import com.example.data.repository.FirestoreWardrobeDataSource
+import com.example.data.repository.GuestSnapshot
+import com.example.data.repository.GuestWardrobeDataSource
+import com.example.data.repository.attemptAutoSignIn
+import com.example.data.repository.onGoogleSignInClicked
+import com.example.data.repository.signOut
+import com.example.data.repository.validateRestoredSession
+import com.example.ui.MainViewModel
+import com.example.ui.UiState
+import com.example.ui.components.EditorialErrorState
+import com.example.ui.components.EditorialSkeletonLoading
+import com.example.ui.components.StyleSaathiWordmark
+import com.example.ui.screens.AddGarmentScreen
+import com.example.ui.screens.AiSaathiScreen
+import com.example.ui.screens.DiscoverScreen
+import com.example.ui.screens.GarmentDetailScreen
+import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.PlannerScreen
+import com.example.ui.screens.ProductDetailScreen
+import com.example.ui.screens.ProfileYouScreen
+import com.example.ui.screens.StyleStudioScreen
+import com.example.ui.screens.TodayScreen
+import com.example.ui.screens.WardrobeAnalyticsScreen
+import com.example.ui.screens.WardrobeScreen
+import com.example.ui.screens.WelcomeAuthScreen
+import com.example.ui.theme.LocalAtelierTokens
+import com.example.ui.theme.StyleSaathiTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+object AppRoutes {
+    const val TODAY = "today"
+    const val WARDROBE = "wardrobe"
+    const val AI_SAATHI = "ai_saathi"
+    const val DISCOVER = "discover"
+    const val YOU = "you"
+
+    const val ADD_GARMENT = "add_garment"
+    const val GARMENT_DETAIL = "garment_detail/{garmentId}"
+    const val STYLE_STUDIO = "style_studio"
+    const val PLANNER = "planner"
+    const val PRODUCT_DETAIL = "product_detail/{productId}"
+    const val ANALYTICS = "analytics"
+
+    fun garmentDetail(id: String) = "garment_detail/$id"
+    fun productDetail(id: String) = "product_detail/$id"
+}
+
+private data class TopDestination(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+)
+
+@Composable
+fun StyleSaathiAppRoot() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val prefsStore = remember(context) { UserPreferencesStore(context.applicationContext) }
+    val prefs by prefsStore.preferences.collectAsStateWithLifecycle(initialValue = AppPreferences())
+
+    val darkTheme = when (prefs.themeMode) {
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+    }
+
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var isGuestMode by remember { mutableStateOf(false) }
+    var isMigratingGuest by remember { mutableStateOf(false) }
+    var pendingMigrationSnapshot by remember { mutableStateOf<GuestSnapshot?>(null) }
+    var pendingMigrationNotice by remember { mutableStateOf<String?>(null) }
+    var isBootstrappingAuth by remember { mutableStateOf(true) }
+
+    val guestDataSource = remember { GuestWardrobeDataSource(context.applicationContext) }
+    val aiService = remember { StyleSaathiAiService() }
+
+    DisposableEffect(Unit) {
+        val authListener = FirebaseAuth.AuthStateListener { auth ->
+            val user = auth.currentUser
+            currentUser = user
+            if (user != null) {
+                isGuestMode = false
+            }
+        }
+        val tokenListener = FirebaseAuth.IdTokenListener { auth ->
+            if (auth.currentUser == null && currentUser != null) {
+                currentUser = null
+            }
+        }
+        Firebase.auth.addAuthStateListener(authListener)
+        Firebase.auth.addIdTokenListener(tokenListener)
+        onDispose {
+            Firebase.auth.removeAuthStateListener(authListener)
+            Firebase.auth.removeIdTokenListener(tokenListener)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val initialPrefs = prefsStore.preferences.first()
+        val restoredUser = Firebase.auth.currentUser
+        if (restoredUser != null) {
+            val isValidSession = validateRestoredSession(credentialManager)
+            if (isValidSession) {
+                prefsStore.setGuestMode(false)
+                currentUser = Firebase.auth.currentUser
+                isGuestMode = false
+            } else {
+                currentUser = null
+                isGuestMode = initialPrefs.guestModeActive
+            }
+            isBootstrappingAuth = false
+        } else if (initialPrefs.guestModeActive) {
+            isGuestMode = true
+            isBootstrappingAuth = false
+        } else {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {
+                    scope.launch { prefsStore.setGuestMode(false) }
+                    currentUser = Firebase.auth.currentUser
+                    isGuestMode = false
+                    isBootstrappingAuth = false
+                },
+                onUnauthenticated = {
+                    isBootstrappingAuth = false
+                },
+                scope = scope
+            )
+        }
+    }
+
+    val startGuestToGoogleLink: (onError: (String) -> Unit, onCancelled: () -> Unit) -> Unit = { onError, onCancelled ->
+        val snapshot = guestDataSource.snapshotForMigration()
+        pendingMigrationSnapshot = snapshot
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                val signedInUser = Firebase.auth.currentUser
+                if (signedInUser == null) {
+                    pendingMigrationSnapshot = null
+                    isMigratingGuest = false
+                    onError("Sign-in completed without an active account session.")
+                } else {
+                    isMigratingGuest = true
+                    scope.launch {
+                        try {
+                            val firestoreDs = FirestoreWardrobeDataSource(context.applicationContext)
+                            val result = firestoreDs.migrateGuestSnapshot(signedInUser.uid, snapshot)
+                            if (result.isSuccess) {
+                                guestDataSource.clearAfterMigration()
+                                prefsStore.setGuestMode(false)
+                                pendingMigrationNotice = "Guest wardrobe synced to your Google account."
+                            } else {
+                                prefsStore.setGuestMode(false)
+                                val errMsg = result.exceptionOrNull()?.localizedMessage ?: "Cloud sync hit an error."
+                                pendingMigrationNotice = "Signed in, but guest items could not sync yet: $errMsg"
+                            }
+                            currentUser = signedInUser
+                            isGuestMode = false
+                        } finally {
+                            isMigratingGuest = false
+                            pendingMigrationSnapshot = null
+                        }
+                    }
+                }
+            },
+            onAuthError = { err ->
+                pendingMigrationSnapshot = null
+                isMigratingGuest = false
+                onError(err)
+            },
+            onAuthCancelled = {
+                pendingMigrationSnapshot = null
+                isMigratingGuest = false
+                onCancelled()
+            },
+            scope = scope
+        )
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val compactWidth = maxWidth < 360.dp
+
+        StyleSaathiTheme(
+            darkTheme = darkTheme,
+            language = prefs.language,
+            reducedMotion = prefs.reducedMotion,
+            compactWidth = compactWidth
+        ) {
+            when {
+                isBootstrappingAuth || (currentUser != null && (isMigratingGuest || pendingMigrationSnapshot != null)) -> {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            StyleSaathiWordmark()
+                            Spacer(Modifier.height(22.dp))
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(28.dp),
+                                color = LocalAtelierTokens.current.cobaltAccent,
+                                strokeWidth = 2.5.dp
+                            )
+                            if (isMigratingGuest || pendingMigrationSnapshot != null) {
+                                Spacer(Modifier.height(14.dp))
+                                Text(
+                                    text = "Syncing your wardrobe to Google Cloud...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                currentUser == null && !isGuestMode -> {
+                    WelcomeAuthScreen(
+                        reducedMotion = prefs.reducedMotion,
+                        onAuthSuccess = {
+                            scope.launch { prefsStore.setGuestMode(false) }
+                            currentUser = Firebase.auth.currentUser
+                        },
+                        onExploreAsGuest = {
+                            scope.launch { prefsStore.setGuestMode(true) }
+                            isGuestMode = true
+                        }
+                    )
+                }
+
+                else -> {
+                    val activeUid = currentUser?.uid ?: "guest"
+                    val sessionKey = if (currentUser != null) "cloud_$activeUid" else "guest_session"
+
+                    key(sessionKey) {
+                        val dataSource = remember(sessionKey) {
+                            if (currentUser != null) FirestoreWardrobeDataSource(context.applicationContext)
+                            else guestDataSource
+                        }
+                        val viewModel: MainViewModel = viewModel(
+                            key = sessionKey,
+                            factory = viewModelFactory {
+                                initializer {
+                                    MainViewModel(
+                                        dataSource = dataSource,
+                                        prefsStore = prefsStore,
+                                        aiService = aiService,
+                                        currentUserId = activeUid
+                                    )
+                                }
+                            }
+                        )
+
+                        LaunchedEffect(pendingMigrationNotice) {
+                            val notice = pendingMigrationNotice
+                            if (notice != null) {
+                                viewModel.showBanner(notice)
+                                pendingMigrationNotice = null
+                            }
+                        }
+
+                        val profileUi by viewModel.profileState.collectAsStateWithLifecycle()
+
+                        when (val pState = profileUi) {
+                            is UiState.Loading -> {
+                                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                                        contentAlignment = Alignment.TopCenter
+                                    ) {
+                                        EditorialSkeletonLoading(
+                                            modifier = Modifier.widthIn(max = 860.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            is UiState.Error -> {
+                                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                                            .padding(24.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        EditorialErrorState(
+                                            message = pState.message,
+                                            modifier = Modifier.widthIn(max = 520.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            is UiState.Success -> {
+                                val profile = pState.data
+                                if (profile == null || !profile.onboardingCompleted) {
+                                    OnboardingScreen(
+                                        initialProfile = profile,
+                                        defaultDisplayName = currentUser?.displayName.orEmpty(),
+                                        onSaveProfile = { newProfile, seedStarter ->
+                                            viewModel.saveProfile(newProfile) {
+                                                if (seedStarter) viewModel.seedStarterCapsule()
+                                            }
+                                        },
+                                        onSkip = { skippedProfile ->
+                                            viewModel.saveProfile(skippedProfile)
+                                        }
+                                    )
+                                } else {
+                                    MainAuthenticatedShell(
+                                        viewModel = viewModel,
+                                        prefs = prefs,
+                                        onLinkGoogleAccount = startGuestToGoogleLink,
+                                        onSignOutRequested = {
+                                            scope.launch { prefsStore.setGuestMode(false) }
+                                            if (viewModel.isGuest) {
+                                                isGuestMode = false
+                                            } else {
+                                                signOut(credentialManager, scope) {
+                                                    currentUser = null
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainAuthenticatedShell(
+    viewModel: MainViewModel,
+    prefs: AppPreferences,
+    onLinkGoogleAccount: (onError: (String) -> Unit, onCancelled: () -> Unit) -> Unit,
+    onSignOutRequested: () -> Unit
+) {
+    val navController = rememberNavController()
+    val copy = localizedCopy(prefs.language)
+    val tokens = LocalAtelierTokens.current
+
+    val topDestinations = remember(copy) {
+        listOf(
+            TopDestination(AppRoutes.TODAY, copy.navToday, Icons.Filled.WbSunny, Icons.Outlined.WbSunny, "nav_today"),
+            TopDestination(AppRoutes.WARDROBE, copy.navWardrobe, Icons.Filled.Checkroom, Icons.Outlined.Checkroom, "nav_wardrobe"),
+            TopDestination(AppRoutes.AI_SAATHI, copy.navAiSaathi, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai_saathi"),
+            TopDestination(AppRoutes.DISCOVER, copy.navDiscover, Icons.Filled.Explore, Icons.Outlined.Explore, "nav_discover"),
+            TopDestination(AppRoutes.YOU, copy.navYou, Icons.Filled.Person, Icons.Outlined.Person, "nav_you")
+        )
+    }
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = navBackStackEntry?.destination
+    val topRoutesSet = remember { setOf(AppRoutes.TODAY, AppRoutes.WARDROBE, AppRoutes.AI_SAATHI, AppRoutes.DISCOVER, AppRoutes.YOU) }
+    val showTopChrome = currentDestination?.route in topRoutesSet
+
+    fun navigateTop(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    val navColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = tokens.cobaltAccent,
+        selectedTextColor = tokens.cobaltAccent,
+        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    val railColors = NavigationRailItemDefaults.colors(
+        selectedIconColor = tokens.cobaltAccent,
+        selectedTextColor = tokens.cobaltAccent,
+        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavRail = maxWidth >= 600.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            bottomBar = {
+                if (showTopChrome && !useNavRail) {
+                    Column {
+                        HorizontalDivider(thickness = 0.75.dp, color = tokens.hairlineBorder)
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
+                            topDestinations.forEach { dest ->
+                                val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateTop(dest.route) },
+                                    colors = navColors,
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = dest.label
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = dest.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier.testTag(dest.testTag)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (showTopChrome && useNavRail) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                    ) {
+                        Spacer(Modifier.height(14.dp))
+                        topDestinations.forEach { dest ->
+                            val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTop(dest.route) },
+                                colors = railColors,
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = dest.label
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = dest.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier.testTag(dest.testTag)
+                            )
+                        }
+                    }
+                    VerticalDivider(thickness = 0.75.dp, color = tokens.hairlineBorder)
+                }
+
+                NavHost(
+                    navController = navController,
+                    startDestination = AppRoutes.TODAY,
+                    enterTransition = {
+                        if (prefs.reducedMotion) EnterTransition.None else fadeIn(tween(180))
+                    },
+                    exitTransition = {
+                        if (prefs.reducedMotion) ExitTransition.None else fadeOut(tween(150))
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    composable(AppRoutes.TODAY) {
+                        TodayScreen(
+                            viewModel = viewModel,
+                            onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) },
+                            onOpenPlanner = { navController.navigate(AppRoutes.PLANNER) },
+                            onOpenAddGarment = { navController.navigate(AppRoutes.ADD_GARMENT) },
+                            onOpenAiSaathi = { navigateTop(AppRoutes.AI_SAATHI) },
+                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) },
+                            onOpenWardrobe = { navigateTop(AppRoutes.WARDROBE) }
+                        )
+                    }
+
+                    composable(AppRoutes.WARDROBE) {
+                        WardrobeScreen(
+                            viewModel = viewModel,
+                            onOpenAddGarment = { navController.navigate(AppRoutes.ADD_GARMENT) },
+                            onOpenGarmentDetail = { id -> navController.navigate(AppRoutes.garmentDetail(id)) },
+                            onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) },
+                            onOpenAnalytics = { navController.navigate(AppRoutes.ANALYTICS) }
+                        )
+                    }
+
+                    composable(AppRoutes.AI_SAATHI) {
+                        AiSaathiScreen(
+                            viewModel = viewModel,
+                            onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) },
+                            onOpenWardrobe = { navigateTop(AppRoutes.WARDROBE) },
+                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) }
+                        )
+                    }
+
+                    composable(AppRoutes.DISCOVER) {
+                        DiscoverScreen(
+                            viewModel = viewModel,
+                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) },
+                            onOpenWishlist = { navigateTop(AppRoutes.YOU) }
+                        )
+                    }
+
+                    composable(AppRoutes.YOU) {
+                        ProfileYouScreen(
+                            viewModel = viewModel,
+                            onOpenAnalytics = { navController.navigate(AppRoutes.ANALYTICS) },
+                            onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) },
+                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) },
+                            onLinkGoogleAccount = onLinkGoogleAccount,
+                            onSignOutRequested = onSignOutRequested
+                        )
+                    }
+
+                    composable(AppRoutes.ADD_GARMENT) {
+                        AddGarmentScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(
+                        route = AppRoutes.GARMENT_DETAIL,
+                        arguments = listOf(navArgument("garmentId") { type = NavType.StringType })
+                    ) { backStack ->
+                        val garmentId = backStack.arguments?.getString("garmentId").orEmpty()
+                        GarmentDetailScreen(
+                            garmentId = garmentId,
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) }
+                        )
+                    }
+
+                    composable(AppRoutes.STYLE_STUDIO) {
+                        StyleStudioScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            onOpenPlanner = { navController.navigate(AppRoutes.PLANNER) },
+                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) }
+                        )
+                    }
+
+                    composable(AppRoutes.PLANNER) {
+                        PlannerScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(
+                        route = AppRoutes.PRODUCT_DETAIL,
+                        arguments = listOf(navArgument("productId") { type = NavType.StringType })
+                    ) { backStack ->
+                        val productId = backStack.arguments?.getString("productId").orEmpty()
+                        ProductDetailScreen(
+                            productId = productId,
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(AppRoutes.ANALYTICS) {
+                        WardrobeAnalyticsScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            onOpenGarment = { id -> navController.navigate(AppRoutes.garmentDetail(id)) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

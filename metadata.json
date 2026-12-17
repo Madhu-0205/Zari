@@ -1,0 +1,6 @@
+{
+  "name": "StyleSaathi",
+  "description": "India-first personal fashion companion with digital wardrobe, AI stylist, Style Studio, planner, and smart marketplace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

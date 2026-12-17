@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">StyleSaathi</string>
+    <string name="tagline">Your personal fashion companion</string>
+    <string name="sign_in_google">Continue with Google</string>
+    <string name="explore_guest">Explore as Guest</string>
+    <string name="nav_today">Today</string>
+    <string name="nav_wardrobe">Wardrobe</string>
+    <string name="nav_ai_saathi">AI Saathi</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_you">You</string>
+    <string name="style_studio">Style Studio</string>
+    <string name="planner">Planner</string>
+    <string name="add_garment">Add Garment</string>
+</resources>

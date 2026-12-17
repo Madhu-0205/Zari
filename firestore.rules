@@ -1,0 +1,347 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isStringList(val, maxSize) {
+      return val is list && val.size() <= maxSize && (val.size() == 0 || val[0] is string);
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.preferredName is string && data.preferredName.size() >= 1 && data.preferredName.size() <= 60 &&
+             data.onboardingCompleted is bool &&
+             (!('presentationPreference' in data) || (data.presentationPreference is string && data.presentationPreference.size() <= 40)) &&
+             (!('aesthetics' in data) || isStringList(data.aesthetics, 10)) &&
+             (!('categories' in data) || isStringList(data.categories, 15)) &&
+             (!('lifestyle' in data) || (data.lifestyle is string && data.lifestyle.size() <= 80)) &&
+             (!('occasions' in data) || isStringList(data.occasions, 12)) &&
+             (!('climateCity' in data) || (data.climateCity is string && data.climateCity.size() <= 80)) &&
+             (!('preferredBrands' in data) || isStringList(data.preferredBrands, 15)) &&
+             (!('spendingTier' in data) || (data.spendingTier is string && data.spendingTier.size() <= 40)) &&
+             (!('stylingGoals' in data) || isStringList(data.stylingGoals, 10)) &&
+             (!('sizeTop' in data) || (data.sizeTop is string && data.sizeTop.size() <= 20)) &&
+             (!('sizeBottom' in data) || (data.sizeBottom is string && data.sizeBottom.size() <= 20)) &&
+             (!('sizeFootwear' in data) || (data.sizeFootwear is string && data.sizeFootwear.size() <= 20)) &&
+             (!('initialJourney' in data) || (data.initialJourney is string && data.initialJourney.size() <= 60)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGarment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.color is string && data.color.size() >= 1 && data.color.size() <= 40 &&
+             data.colorHex is int &&
+             data.favorite is bool &&
+             data.inLaundry is bool &&
+             data.archived is bool &&
+             data.wearCount is int && data.wearCount >= 0 && data.wearCount <= 100000 &&
+             (!('subcategory' in data) || (data.subcategory is string && data.subcategory.size() <= 50)) &&
+             (!('fabric' in data) || (data.fabric is string && data.fabric.size() <= 50)) &&
+             (!('pattern' in data) || (data.pattern is string && data.pattern.size() <= 40)) &&
+             (!('fit' in data) || (data.fit is string && data.fit.size() <= 40)) &&
+             (!('brand' in data) || (data.brand is string && data.brand.size() <= 60)) &&
+             (!('occasions' in data) || isStringList(data.occasions, 10)) &&
+             (!('seasons' in data) || isStringList(data.seasons, 6)) &&
+             (!('condition' in data) || (data.condition is string && data.condition.size() <= 30)) &&
+             (!('careInstructions' in data) || (data.careInstructions is string && data.careInstructions.size() <= 120)) &&
+             (!('priceInr' in data) || (data.priceInr is int && data.priceInr >= 0 && data.priceInr <= 10000000)) &&
+             (!('purchaseDate' in data) || (data.purchaseDate is string && data.purchaseDate.size() <= 30)) &&
+             (!('lastWornDate' in data) || (data.lastWornDate is string && data.lastWornDate.size() <= 30)) &&
+             (!('imageUri' in data) || (data.imageUri is string && data.imageUri.size() <= 1000)) &&
+             (!('drawableKey' in data) || (data.drawableKey is string && data.drawableKey.size() <= 80)) &&
+             (!('aiConfidence' in data) || ((data.aiConfidence is float || data.aiConfidence is int) && data.aiConfidence >= 0.0 && data.aiConfidence <= 1.0)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedOutfit(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.occasion is string && data.occasion.size() >= 1 && data.occasion.size() <= 50 &&
+             data.garmentIds is list && data.garmentIds.size() >= 1 && data.garmentIds.size() <= 15 && data.garmentIds[0] is string &&
+             data.favorite is bool &&
+             data.wearCount is int && data.wearCount >= 0 && data.wearCount <= 100000 &&
+             data.source is string && data.source in ['AI_SAATHI', 'STYLE_STUDIO', 'TODAY_ENGINE'] &&
+             (!('explanation' in data) || (data.explanation is string && data.explanation.size() <= 500)) &&
+             (!('styleNotes' in data) || (data.styleNotes is string && data.styleNotes.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlannerEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.dateKey is string && data.dateKey.size() >= 1 && data.dateKey.size() <= 20 &&
+             data.occasion is string && data.occasion.size() >= 1 && data.occasion.size() <= 80 &&
+             data.outfitTitle is string && data.outfitTitle.size() >= 1 && data.outfitTitle.size() <= 100 &&
+             data.worn is bool &&
+             (!('outfitId' in data) || (data.outfitId is string && data.outfitId.size() <= 128)) &&
+             (!('garmentIds' in data) || isStringList(data.garmentIds, 15)) &&
+             (!('tripName' in data) || (data.tripName is string && data.tripName.size() <= 80)) &&
+             (!('destinationCity' in data) || (data.destinationCity is string && data.destinationCity.size() <= 60)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWishlistEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 80 &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120 &&
+             data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 60 &&
+             data.targetPriceInr is int && data.targetPriceInr >= 0 && data.targetPriceInr <= 10000000 &&
+             data.currentBestPriceInr is int && data.currentBestPriceInr >= 0 && data.currentBestPriceInr <= 10000000 &&
+             data.alertEnabled is bool &&
+             (!('variantLabel' in data) || (data.variantLabel is string && data.variantLabel.size() <= 80)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFeedback(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.outfitSignature is string && data.outfitSignature.size() >= 1 && data.outfitSignature.size() <= 120 &&
+             data.action is string && data.action in ['SAVED', 'WORN', 'REJECTED'] &&
+             (!('occasion' in data) || (data.occasion is string && data.occasion.size() <= 60)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId) &&
+                    (resource == null || existing().userId == request.auth.uid);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'preferredName', 'onboardingCompleted', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'preferredName', 'presentationPreference', 'aesthetics',
+                         'categories', 'lifestyle', 'occasions', 'climateCity',
+                         'preferredBrands', 'spendingTier', 'stylingGoals',
+                         'sizeTop', 'sizeBottom', 'sizeFootwear', 'initialJourney',
+                         'onboardingCompleted', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'preferredName', 'presentationPreference', 'aesthetics',
+                         'categories', 'lifestyle', 'occasions', 'climateCity',
+                         'preferredBrands', 'spendingTier', 'stylingGoals',
+                         'sizeTop', 'sizeBottom', 'sizeFootwear', 'initialJourney',
+                         'onboardingCompleted', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /garments/{garmentId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(garmentId) &&
+                      (resource == null || existing().userId == request.auth.uid);
+        allow list: if isOwner(userId) && isValidId(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(garmentId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'category', 'color', 'colorHex',
+                           'favorite', 'inLaundry', 'archived', 'wearCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'category', 'subcategory', 'color', 'colorHex',
+                           'fabric', 'pattern', 'fit', 'brand', 'occasions', 'seasons',
+                           'condition', 'careInstructions', 'priceInr', 'purchaseDate',
+                           'favorite', 'inLaundry', 'archived', 'wearCount', 'lastWornDate',
+                           'imageUri', 'drawableKey', 'aiConfidence', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidGarment(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(garmentId) &&
+                         isValidGarment(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Edit garment metadata
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'category', 'subcategory', 'color', 'colorHex',
+                             'fabric', 'pattern', 'fit', 'brand', 'occasions', 'seasons',
+                             'condition', 'careInstructions', 'priceInr', 'purchaseDate',
+                             'imageUri', 'drawableKey', 'aiConfidence', 'updatedAt'
+                           ]) ||
+                           // Action: Toggle favorite / laundry / archive / wear log
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'favorite', 'inLaundry', 'archived', 'wearCount', 'lastWornDate', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(garmentId);
+      }
+
+      match /outfits/{outfitId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(outfitId) &&
+                      (resource == null || existing().userId == request.auth.uid);
+        allow list: if isOwner(userId) && isValidId(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(outfitId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'occasion', 'garmentIds',
+                           'favorite', 'wearCount', 'source', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'occasion', 'garmentIds',
+                           'explanation', 'styleNotes', 'favorite', 'wearCount',
+                           'source', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSavedOutfit(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(outfitId) &&
+                         isValidSavedOutfit(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'occasion', 'garmentIds', 'explanation',
+                           'styleNotes', 'favorite', 'wearCount', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(outfitId);
+      }
+
+      match /planner/{entryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(entryId) &&
+                      (resource == null || existing().userId == request.auth.uid);
+        allow list: if isOwner(userId) && isValidId(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(entryId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'dateKey', 'occasion', 'outfitTitle',
+                           'worn', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dateKey', 'occasion', 'outfitId', 'outfitTitle',
+                           'garmentIds', 'worn', 'tripName', 'destinationCity',
+                           'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidPlannerEntry(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(entryId) &&
+                         isValidPlannerEntry(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'dateKey', 'occasion', 'outfitId', 'outfitTitle',
+                           'garmentIds', 'worn', 'tripName', 'destinationCity',
+                           'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+      }
+
+      match /wishlist/{wishlistId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(wishlistId) &&
+                      (resource == null || existing().userId == request.auth.uid);
+        allow list: if isOwner(userId) && isValidId(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(wishlistId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'productId', 'productName', 'brand',
+                           'targetPriceInr', 'currentBestPriceInr', 'alertEnabled',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'productId', 'productName', 'brand', 'variantLabel',
+                           'targetPriceInr', 'currentBestPriceInr', 'alertEnabled',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidWishlistEntry(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(wishlistId) &&
+                         isValidWishlistEntry(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'variantLabel', 'targetPriceInr', 'currentBestPriceInr',
+                           'alertEnabled', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(wishlistId);
+      }
+
+      match /feedback/{feedbackId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(feedbackId) &&
+                      (resource == null || existing().userId == request.auth.uid);
+        allow list: if isOwner(userId) && isValidId(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(feedbackId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'outfitSignature', 'action', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'outfitSignature', 'action', 'occasion', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidFeedback(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(feedbackId);
+      }
+    }
+  }
+}
