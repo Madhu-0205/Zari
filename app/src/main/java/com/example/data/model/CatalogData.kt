@@ -815,6 +815,168 @@ object CatalogData {
             isDirectToConsumer = true,
             craftOrigin = "Chennai Goodyear Craft",
             galleryRes = listOf(R.drawable.img_prod_loafer, R.drawable.img_product_accessories)
+        ),
+        CanonicalProduct(
+            id = "prod_kundan_jhumka",
+            name = "Temple Kundan & Pearl Drop Jhumkas",
+            brand = "Tribe Amrapali",
+            verifiedBrand = true,
+            category = MarketplaceCategory.JEWELRY,
+            garmentCategoryMapping = GarmentCategory.ACCESSORIES,
+            material = "22k Antique Gold-Plated Sterling Silver, Uncut Polki Kundan & Freshwater Pearls",
+            description = "Jaipur-crafted heritage bell jhumkas edged with clusters of luminous pearls; designed to frame kurtas, sarees, and bandhgalas.",
+            sizeGuide = "Drop length: 5.2 cm · Featherweight push-back post.",
+            occasions = listOf("Wedding", "Festive", "Puja", "Sangeet", "Indo-Western"),
+            seasons = listOf("All-Season", "Festive"),
+            aesthetics = listOf("Heritage Ethnic", "Quiet Luxury", "Indo-Western"),
+            imageRes = R.drawable.img_prod_jhumka_1797506306394,
+            swatchColorHex = 0xFFC8A24CL,
+            colorName = "Antique Gold & Pearl",
+            variants = listOf(
+                ProductVariant(
+                    variantId = "v_jhumka_os",
+                    sizeLabel = "Standard Drop",
+                    colorName = "Antique Gold & Pearl",
+                    colorHex = 0xFFC8A24CL,
+                    condition = ProductCondition.BRAND_NEW,
+                    offers = listOf(
+                        SellerOffer(
+                            offerId = "off_jh1",
+                            variantId = "v_jhumka_os",
+                            sellerName = "Tribe Amrapali Official",
+                            basePriceInr = 4650L,
+                            shippingFeeInr = 0L,
+                            deliveryDaysMin = 2,
+                            deliveryDaysMax = 4,
+                            inStock = true,
+                            sellerReliability = 4.9,
+                            authenticated = true,
+                            returnPolicy = "10-day unworn exchange",
+                            listingFreshness = "Verified 15m ago",
+                            affiliateUrl = "https://www.tribeamrapali.com"
+                        )
+                    )
+                )
+            ),
+            priceHistory = listOf(
+                PricePoint("Sep", 4950L),
+                PricePoint("Oct", 4950L),
+                PricePoint("Nov", 4650L),
+                PricePoint("Dec", 4650L)
+            ),
+            isSustainable = true,
+            isDirectToConsumer = true,
+            isTrending = true,
+            craftOrigin = "Jaipur Kundan Guild",
+            galleryRes = listOf(R.drawable.img_prod_jhumka_1797506306394, R.drawable.img_product_accessories)
+        ),
+        CanonicalProduct(
+            id = "prod_zari_potli",
+            name = "Zardozi Silk Emerald & Ivory Potli Bag",
+            brand = "The Pink Potli Atelier",
+            verifiedBrand = true,
+            category = MarketplaceCategory.BAGS,
+            garmentCategoryMapping = GarmentCategory.ACCESSORIES,
+            material = "Pure Mulberry Silk Velvet, Metallic Zardozi Dabka & Hand-Strung Pearl Tassels",
+            description = "Jewel-toned heirloom drawstring potli hand-embroidered in Lucknow with braided gold strap and cushioned silk lining.",
+            sizeGuide = "22cm x 20cm. Fits smartphone, keys, cardholder & lip balm.",
+            occasions = listOf("Wedding", "Festive", "Puja", "Reception", "Sangeet"),
+            seasons = listOf("Festive", "All-Season"),
+            aesthetics = listOf("Heritage Ethnic", "Luxury", "Editorial"),
+            imageRes = R.drawable.img_prod_potli_1797506306483,
+            swatchColorHex = 0xFF174A38L,
+            colorName = "Emerald & Zari Gold",
+            variants = listOf(
+                ProductVariant(
+                    variantId = "v_potli_os",
+                    sizeLabel = "One Size",
+                    colorName = "Emerald & Zari Gold",
+                    colorHex = 0xFF174A38L,
+                    condition = ProductCondition.BRAND_NEW,
+                    offers = listOf(
+                        SellerOffer(
+                            offerId = "off_pt1",
+                            variantId = "v_potli_os",
+                            sellerName = "Ogaan Curated",
+                            basePriceInr = 3850L,
+                            shippingFeeInr = 0L,
+                            deliveryDaysMin = 2,
+                            deliveryDaysMax = 4,
+                            inStock = true,
+                            sellerReliability = 4.8,
+                            authenticated = true,
+                            returnPolicy = "7-day boutique credit",
+                            listingFreshness = "Verified 22m ago",
+                            affiliateUrl = "https://www.ogaan.com"
+                        )
+                    )
+                )
+            ),
+            priceHistory = listOf(
+                PricePoint("Sep", 4200L),
+                PricePoint("Oct", 4000L),
+                PricePoint("Nov", 3850L),
+                PricePoint("Dec", 3850L)
+            ),
+            isSustainable = true,
+            isDirectToConsumer = true,
+            isTrending = true,
+            craftOrigin = "Lucknow Zardozi Craft",
+            galleryRes = listOf(R.drawable.img_prod_potli_1797506306483, R.drawable.img_prod_bag)
+        ),
+        CanonicalProduct(
+            id = "prod_marori_mojri",
+            name = "Hand-Embroidered Marori Gold Mojris",
+            brand = "Jodhpur Mojari House",
+            verifiedBrand = true,
+            category = MarketplaceCategory.FOOTWEAR,
+            garmentCategoryMapping = GarmentCategory.FOOTWEAR,
+            material = "Vegetable-Tanned Goat Leather, Soft Suede Insole & Brass Marori Zari Threadwork",
+            description = "Curved-toe Rajasthani artisan mojris featuring fine antique marori gold embroidery tailored for kurtas, sherwanis, and sarees.",
+            sizeGuide = "True to Indian/UK size (UK 5–11). Moulds comfortably to foot shape.",
+            occasions = listOf("Wedding", "Festive", "Puja", "Indo-Western"),
+            seasons = listOf("All-Season", "Festive", "Winter"),
+            aesthetics = listOf("Heritage Ethnic", "Indo-Western", "Quiet Luxury"),
+            imageRes = R.drawable.img_prod_mojri_1797506306212,
+            swatchColorHex = 0xFF8C4A27L,
+            colorName = "Burnished Cognac & Gold",
+            variants = listOf(
+                ProductVariant(
+                    variantId = "v_mojri_8",
+                    sizeLabel = "UK 8 / EU 42",
+                    colorName = "Burnished Cognac & Gold",
+                    colorHex = 0xFF8C4A27L,
+                    condition = ProductCondition.BRAND_NEW,
+                    offers = listOf(
+                        SellerOffer(
+                            offerId = "off_mj1",
+                            variantId = "v_mojri_8",
+                            sellerName = "Jaypore Curated",
+                            basePriceInr = 3190L,
+                            shippingFeeInr = 0L,
+                            deliveryDaysMin = 2,
+                            deliveryDaysMax = 4,
+                            inStock = true,
+                            sellerReliability = 4.9,
+                            authenticated = true,
+                            returnPolicy = "10-day size exchange",
+                            listingFreshness = "Verified 11m ago",
+                            affiliateUrl = "https://www.jaypore.com"
+                        )
+                    )
+                )
+            ),
+            priceHistory = listOf(
+                PricePoint("Sep", 3490L),
+                PricePoint("Oct", 3290L),
+                PricePoint("Nov", 3190L),
+                PricePoint("Dec", 3190L)
+            ),
+            isSustainable = true,
+            isDirectToConsumer = true,
+            isTrending = true,
+            craftOrigin = "Jodhpur Leather Guild",
+            galleryRes = listOf(R.drawable.img_prod_mojri_1797506306212, R.drawable.img_prod_jutti)
         )
     )
 

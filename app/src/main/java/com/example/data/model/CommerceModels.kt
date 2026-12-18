@@ -4,15 +4,15 @@ import androidx.annotation.DrawableRes
 
 enum class MarketplaceCategory(val label: String) {
     ALL("All"),
-    CLOTHING("Clothing"),
     ETHNIC("Ethnic Wear"),
     INDO_WESTERN("Indo-Western"),
+    CLOTHING("Clothing"),
     FOOTWEAR("Footwear"),
-    SNEAKERS("Sneakers"),
-    WATCHES("Watches"),
-    BAGS("Bags"),
     JEWELRY("Jewelry"),
+    BAGS("Bags"),
+    WATCHES("Watches"),
     ACCESSORIES("Accessories"),
+    SNEAKERS("Sneakers"),
     LUXURY("Luxury")
 }
 
@@ -126,5 +126,6 @@ data class SmartBuyAnalysis(
 enum class CatalogSort {
     SMART_MATCH,
     PRICE_LOW_HIGH,
-    PRICE_HIGH_LOW
+    PRICE_HIGH_LOW,
+    ECO_RATING_HIGH_LOW
 }

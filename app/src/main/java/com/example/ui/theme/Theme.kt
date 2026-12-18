@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.core.AppLanguage
 
-private val StyleSaathiLightScheme = lightColorScheme(
+private val ZariLightScheme = lightColorScheme(
     primary = CobaltPrimaryLight,
     onPrimary = PrimarySurfaceLight,
     primaryContainer = CobaltContainerLight,
@@ -24,10 +24,10 @@ private val StyleSaathiLightScheme = lightColorScheme(
     onSecondary = PrimarySurfaceLight,
     secondaryContainer = VermilionContainerLight,
     onSecondaryContainer = OnVermilionContainerLight,
-    tertiary = PrimaryTextLight,
+    tertiary = ZariGoldLight,
     onTertiary = PrimarySurfaceLight,
-    tertiaryContainer = SecondarySurfaceLight,
-    onTertiaryContainer = PrimaryTextLight,
+    tertiaryContainer = ZariGoldContainerLight,
+    onTertiaryContainer = OnZariGoldContainerLight,
     background = GalleryBackgroundLight,
     onBackground = PrimaryTextLight,
     surface = PrimarySurfaceLight,
@@ -53,7 +53,7 @@ private val StyleSaathiLightScheme = lightColorScheme(
     onErrorContainer = OnVermilionContainerLight
 )
 
-private val StyleSaathiDarkScheme = darkColorScheme(
+private val ZariDarkScheme = darkColorScheme(
     primary = CobaltPrimaryAction,
     onPrimary = PrimarySurfaceLight,
     primaryContainer = CobaltContainerDark,
@@ -62,10 +62,10 @@ private val StyleSaathiDarkScheme = darkColorScheme(
     onSecondary = GalleryBackgroundDark,
     secondaryContainer = VermilionContainerDark,
     onSecondaryContainer = OnVermilionContainerDark,
-    tertiary = PrimaryTextDark,
+    tertiary = ZariGoldDark,
     onTertiary = GalleryBackgroundDark,
-    tertiaryContainer = HighestSurfaceDark,
-    onTertiaryContainer = PrimaryTextDark,
+    tertiaryContainer = ZariGoldContainerDark,
+    onTertiaryContainer = OnZariGoldContainerDark,
     background = GalleryBackgroundDark,
     onBackground = PrimaryTextDark,
     surface = ElevatedSurfaceDark,
@@ -91,12 +91,12 @@ private val StyleSaathiDarkScheme = darkColorScheme(
     onErrorContainer = OnVermilionContainerDark
 )
 
-val StyleSaathiShapes = Shapes(
-    extraSmall = RoundedCornerShape(2.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(10.dp),
-    large = RoundedCornerShape(14.dp),
-    extraLarge = RoundedCornerShape(20.dp)
+val ZariShapes = Shapes(
+    extraSmall = RoundedCornerShape(3.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(22.dp)
 )
 
 @Immutable
@@ -106,6 +106,14 @@ data class AtelierTokens(
     val onVermilionContainer: Color,
     val cobaltAccent: Color,
     val primaryAction: Color,
+    val zariGold: Color,
+    val zariGoldShimmer: Color,
+    val zariGoldContainer: Color,
+    val onZariGoldContainer: Color,
+    val goldHairlineBorder: Color,
+    val ecoAccent: Color,
+    val ecoContainer: Color,
+    val onEcoContainer: Color,
     val editorialScrimTop: Color,
     val editorialScrimBottom: Color,
     val hairlineBorder: Color,
@@ -120,8 +128,16 @@ val LocalAtelierTokens = staticCompositionLocalOf {
         onVermilionContainer = OnVermilionContainerLight,
         cobaltAccent = CobaltPrimaryLight,
         primaryAction = CobaltPrimaryLight,
+        zariGold = ZariGoldLight,
+        zariGoldShimmer = ZariGoldShimmerLight,
+        zariGoldContainer = ZariGoldContainerLight,
+        onZariGoldContainer = OnZariGoldContainerLight,
+        goldHairlineBorder = ZariGoldShimmerLight.copy(alpha = 0.48f),
+        ecoAccent = EcoLeafLight,
+        ecoContainer = EcoContainerLight,
+        onEcoContainer = OnEcoContainerLight,
         editorialScrimTop = Color.Transparent,
-        editorialScrimBottom = PrimaryTextLight.copy(alpha = 0.84f),
+        editorialScrimBottom = PrimaryTextLight.copy(alpha = 0.86f),
         hairlineBorder = BorderHairlineLight,
         strongBorder = BorderStrongLight,
         reducedMotion = false
@@ -129,15 +145,15 @@ val LocalAtelierTokens = staticCompositionLocalOf {
 }
 
 @Composable
-fun StyleSaathiTheme(
+fun ZariTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     language: AppLanguage = AppLanguage.ENGLISH,
     reducedMotion: Boolean = false,
     compactWidth: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) StyleSaathiDarkScheme else StyleSaathiLightScheme
-    val typography = styleSaathiTypography(language = language, compactScale = compactWidth)
+    val colorScheme = if (darkTheme) ZariDarkScheme else ZariLightScheme
+    val typography = zariTypography(language = language, compactScale = compactWidth)
     val tokens = if (darkTheme) {
         AtelierTokens(
             vermilionCampaign = VermilionSoftDark,
@@ -145,8 +161,16 @@ fun StyleSaathiTheme(
             onVermilionContainer = OnVermilionContainerDark,
             cobaltAccent = CobaltPrimaryDark,
             primaryAction = CobaltPrimaryAction,
+            zariGold = ZariGoldDark,
+            zariGoldShimmer = ZariGoldShimmerDark,
+            zariGoldContainer = ZariGoldContainerDark,
+            onZariGoldContainer = OnZariGoldContainerDark,
+            goldHairlineBorder = ZariGoldDark.copy(alpha = 0.34f),
+            ecoAccent = EcoLeafDark,
+            ecoContainer = EcoContainerDark,
+            onEcoContainer = OnEcoContainerDark,
             editorialScrimTop = Color.Transparent,
-            editorialScrimBottom = GalleryBackgroundDark.copy(alpha = 0.92f),
+            editorialScrimBottom = GalleryBackgroundDark.copy(alpha = 0.94f),
             hairlineBorder = BorderHairlineDark,
             strongBorder = BorderStrongDark,
             reducedMotion = reducedMotion
@@ -158,8 +182,16 @@ fun StyleSaathiTheme(
             onVermilionContainer = OnVermilionContainerLight,
             cobaltAccent = CobaltPrimaryLight,
             primaryAction = CobaltPrimaryLight,
+            zariGold = ZariGoldLight,
+            zariGoldShimmer = ZariGoldShimmerLight,
+            zariGoldContainer = ZariGoldContainerLight,
+            onZariGoldContainer = OnZariGoldContainerLight,
+            goldHairlineBorder = ZariGoldShimmerLight.copy(alpha = 0.45f),
+            ecoAccent = EcoLeafLight,
+            ecoContainer = EcoContainerLight,
+            onEcoContainer = OnEcoContainerLight,
             editorialScrimTop = Color.Transparent,
-            editorialScrimBottom = PrimaryTextLight.copy(alpha = 0.86f),
+            editorialScrimBottom = PrimaryTextLight.copy(alpha = 0.88f),
             hairlineBorder = BorderHairlineLight,
             strongBorder = BorderStrongLight,
             reducedMotion = reducedMotion
@@ -173,7 +205,7 @@ fun StyleSaathiTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,
-            shapes = StyleSaathiShapes,
+            shapes = ZariShapes,
             content = content
         )
     }

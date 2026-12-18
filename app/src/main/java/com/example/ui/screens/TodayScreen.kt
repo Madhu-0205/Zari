@@ -31,8 +31,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -85,7 +87,8 @@ import com.example.ui.components.EditorialSkeletonLoading
 import com.example.ui.components.EditorialTagPill
 import com.example.ui.components.GarmentVisualThumbnail
 import com.example.ui.components.OutfitCompositionStrip
-import com.example.ui.components.StyleSaathiWordmark
+import com.example.ui.components.ZariOrnamentalDivider
+import com.example.ui.components.ZariWordmark
 import com.example.ui.components.formatInr
 import com.example.ui.theme.EditorialEyebrowStyle
 import com.example.ui.theme.LocalAtelierTokens
@@ -103,7 +106,9 @@ fun TodayScreen(
     onOpenAddGarment: () -> Unit,
     onOpenAiSaathi: () -> Unit,
     onOpenProduct: (String) -> Unit,
-    onOpenWardrobe: () -> Unit
+    onOpenWardrobe: () -> Unit,
+    onOpenLookbook: (String?) -> Unit = {},
+    onOpenOutfitPreview: () -> Unit = {}
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val copy = localizedCopy(prefs.language)
@@ -117,6 +122,7 @@ fun TodayScreen(
     val selectedIdx by viewModel.selectedTodayIndex.collectAsStateWithLifecycle()
     val analytics by viewModel.analyticsSummary.collectAsStateWithLifecycle()
     val smartCatalog by viewModel.smartCatalogAnalyses.collectAsStateWithLifecycle()
+    val festiveSuggestions by viewModel.festiveSuggestions.collectAsStateWithLifecycle()
     val banner by viewModel.statusBanner.collectAsStateWithLifecycle()
 
     val profile = (profileUi as? UiState.Success)?.data
@@ -219,7 +225,7 @@ fun TodayScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        StyleSaathiWordmark(
+                        ZariWordmark(
                             subtitle = "$dateLine · DAILY EDIT",
                             modifier = Modifier
                                 .weight(1f)
@@ -228,17 +234,17 @@ fun TodayScreen(
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(0.75.dp, tokens.hairlineBorder)
+                            border = BorderStroke(0.75.dp, tokens.goldHairlineBorder)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.WbSunny,
                                     contentDescription = "Climate context",
                                     modifier = Modifier.size(14.dp),
-                                    tint = tokens.cobaltAccent
+                                    tint = tokens.zariGold
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
@@ -251,7 +257,7 @@ fun TodayScreen(
                             }
                         }
                     }
-                    HorizontalDivider(thickness = 0.75.dp, color = tokens.hairlineBorder)
+                    ZariOrnamentalDivider()
                 }
             }
 
@@ -264,8 +270,8 @@ fun TodayScreen(
                         if (dailyOutfits.isEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 EditorialHero(
-                                    imageRes = R.drawable.img_hero_ethnic,
-                                    eyebrow = "STARTER ATELIER",
+                                    imageRes = R.drawable.img_zari_atelier,
+                                    eyebrow = "ZARI ATELIER",
                                     campaignTag = "NEW SEASON",
                                     headline = "Your daily edition awaits",
                                     subtitle = "Add pieces from your wardrobe or load our 6-piece Indian & contemporary capsule.",
@@ -298,7 +304,7 @@ fun TodayScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.large)
-                                            .border(0.75.dp, tokens.hairlineBorder, MaterialTheme.shapes.large)
+                                            .border(1.dp, tokens.goldHairlineBorder, MaterialTheme.shapes.large)
                                             .padding(16.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
@@ -316,8 +322,8 @@ fun TodayScreen(
                                             ) {
                                                 EditorialTagPill(
                                                     text = outfit.occasion.uppercase(),
-                                                    containerColor = tokens.vermilionContainer,
-                                                    contentColor = tokens.onVermilionContainer,
+                                                    containerColor = tokens.zariGoldContainer,
+                                                    contentColor = tokens.onZariGoldContainer,
                                                     modifier = Modifier.weight(1f, fill = false)
                                                 )
                                                 Text(
@@ -384,13 +390,13 @@ fun TodayScreen(
                                                 modifier = Modifier
                                                     .width(3.dp)
                                                     .height(34.dp)
-                                                    .background(tokens.cobaltAccent, RoundedCornerShape(2.dp))
+                                                    .background(tokens.zariGold, RoundedCornerShape(2.dp))
                                             )
                                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text(
                                                     text = copy.whyThisWorks.uppercase(),
                                                     style = EditorialEyebrowStyle,
-                                                    color = tokens.cobaltAccent
+                                                    color = tokens.zariGold
                                                 )
                                                 Text(
                                                     text = outfit.explanation,
@@ -400,6 +406,24 @@ fun TodayScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = {
+                                                viewModel.openOutfitPreview(outfit)
+                                                onOpenOutfitPreview()
+                                            },
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.zariGold),
+                                            border = BorderStroke(0.75.dp, tokens.goldHairlineBorder),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("today_preview_outfit_btn"),
+                                            shape = MaterialTheme.shapes.medium
+                                        ) {
+                                            Icon(Icons.Outlined.AutoStories, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Outfit Preview · Cost & Provenance", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
 
                                         // Prominent Action Row
@@ -523,10 +547,75 @@ fun TodayScreen(
                     }
                     item {
                         QuickStudioActionChip(
+                            icon = Icons.Outlined.AutoStories,
+                            label = "Lookbook",
+                            onClick = { onOpenLookbook(null) },
+                            testTag = "today_lookbook_btn"
+                        )
+                    }
+                    item {
+                        QuickStudioActionChip(
                             icon = Icons.Outlined.AutoAwesome,
                             label = copy.askAiSaathi,
                             onClick = onOpenAiSaathi,
                             testTag = "today_ai_saathi_btn"
+                        )
+                    }
+                }
+            }
+
+            // Artisan Monograph Lookbook Gallery Entry
+            item(key = "today_lookbook_monograph") {
+                Surface(
+                    onClick = { onOpenLookbook(null) },
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(0.75.dp, tokens.goldHairlineBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("today_lookbook_teaser")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_lookbook_banarasi),
+                            contentDescription = "Zari Artisan Lookbook Monograph",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(width = 68.dp, height = 84.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(0.75.dp, tokens.goldHairlineBorder, RoundedCornerShape(10.dp))
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "ARTISAN LOOKBOOK GALLERY",
+                                style = EditorialEyebrowStyle,
+                                color = tokens.zariGold
+                            )
+                            Text(
+                                text = "5 Curated Craft Monographs",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Inspect Chanderi zari, Banarasi kadwa silk & Kutch indigo with zoom and share.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = "Open Artisan Lookbook",
+                            tint = tokens.zariGold
                         )
                     }
                 }
@@ -563,16 +652,66 @@ fun TodayScreen(
                 }
             }
 
-            // Calendar Agenda
+            // Calendar Agenda & Festive Horizon
             item(key = "agenda") {
-                if (plannerEntries.isNotEmpty()) {
+                val nextFestive = festiveSuggestions.firstOrNull()
+                if (plannerEntries.isNotEmpty() || nextFestive != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         EditorialSectionHeader(
-                            eyebrow = "CALENDAR AGENDA",
-                            title = "Upcoming looks",
+                            eyebrow = "CALENDAR & FESTIVE AGENDA",
+                            title = "Upcoming celebrations & looks",
                             actionLabel = "Planner",
                             onActionClick = onOpenPlanner
                         )
+                        if (nextFestive != null) {
+                            Surface(
+                                onClick = onOpenPlanner,
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(0.75.dp, tokens.goldHairlineBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("today_festive_planner_card")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "${nextFestive.event.monthDayLabel} · ${nextFestive.event.category.eyebrow}".uppercase(),
+                                            style = EditorialEyebrowStyle,
+                                            color = tokens.zariGold
+                                        )
+                                        Text(
+                                            text = nextFestive.event.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Suggested: ${nextFestive.curatedTitle} (${nextFestive.readinessPercent}% closet ready)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    EditorialTagPill(
+                                        text = "Plan Look",
+                                        containerColor = tokens.zariGoldContainer,
+                                        contentColor = tokens.onZariGoldContainer
+                                    )
+                                }
+                            }
+                        }
                         plannerEntries.take(2).forEach { entry ->
                             AgendaRow(entry = entry, onClick = onOpenPlanner)
                             HorizontalDivider(thickness = 0.75.dp, color = tokens.hairlineBorder)
@@ -618,7 +757,7 @@ private fun AlternativeOutfitPreviewCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 0.75.dp,
-            color = if (selected) tokens.cobaltAccent else tokens.hairlineBorder
+            color = if (selected) tokens.zariGold else tokens.hairlineBorder
         ),
         modifier = Modifier
             .width(196.dp)

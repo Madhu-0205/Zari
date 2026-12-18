@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,7 @@ import com.example.data.model.EditorialCollection
 import com.example.data.model.PricePoint
 import com.example.data.model.SellerOffer
 import com.example.data.model.SmartBuyAnalysis
+import com.example.domain.SustainabilityEngine
 import com.example.ui.theme.EditorialEyebrowStyle
 import com.example.ui.theme.LocalAtelierTokens
 import com.example.ui.theme.ProductPriceTextStyle
@@ -108,7 +110,7 @@ fun FashionCollectionTile(
             .height(214.dp)
             .editorialPressScale(interactionSource, tokens.reducedMotion)
             .clip(MaterialTheme.shapes.large)
-            .border(0.75.dp, tokens.hairlineBorder, MaterialTheme.shapes.large)
+            .border(0.75.dp, tokens.goldHairlineBorder, MaterialTheme.shapes.large)
             .clickable(interactionSource = interactionSource, indication = androidx.compose.material3.ripple(), onClick = onClick)
     ) {
         Image(
@@ -225,9 +227,9 @@ fun ProductGridTile(
                 modifier = Modifier.fillMaxSize()
             )
             Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
                 shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(0.5.dp, tokens.hairlineBorder),
+                border = BorderStroke(0.6.dp, tokens.goldHairlineBorder),
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(8.dp)
@@ -235,32 +237,26 @@ fun ProductGridTile(
                 Text(
                     text = "FIT ${analysis.utilityScore}",
                     style = MaterialTheme.typography.labelSmall.merge(TabularNumericStyle),
-                    color = tokens.cobaltAccent,
+                    color = tokens.zariGold,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                 )
             }
-            if (product.isSustainable) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                    shape = RoundedCornerShape(4.dp),
-                    border = BorderStroke(0.5.dp, tokens.cobaltAccent.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                ) {
-                    Text(
-                        text = "ECO CRAFT",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.cobaltAccent,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
-                }
-            } else if (product.isTrending) {
+            val ecoRating = remember(product) { SustainabilityEngine.evaluateProduct(product) }
+            SustainabilityBadgePill(
+                rating = ecoRating,
+                compact = true,
+                overlaySurface = true,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .testTag("discover_eco_badge_${product.id}")
+            )
+            if (product.isTrending) {
                 Surface(
                     color = tokens.vermilionCampaign.copy(alpha = 0.92f),
                     shape = RoundedCornerShape(4.dp),
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
+                        .align(Alignment.BottomEnd)
                         .padding(8.dp)
                 ) {
                     Text(
@@ -308,7 +304,7 @@ fun ProductGridTile(
                     Icon(
                         imageVector = Icons.Outlined.Verified,
                         contentDescription = "Demo catalog verified reference",
-                        tint = tokens.cobaltAccent,
+                        tint = tokens.zariGold,
                         modifier = Modifier.size(13.dp)
                     )
                 }
@@ -388,17 +384,17 @@ fun ProductEditorialCard(
                         Icon(
                             imageVector = Icons.Outlined.Verified,
                             contentDescription = "Demo catalog verified reference",
-                            tint = tokens.cobaltAccent,
+                            tint = tokens.zariGold,
                             modifier = Modifier.size(13.dp)
                         )
                     }
-                    if (product.isSustainable) {
-                        EditorialTagPill(
-                            text = "ECO CRAFT",
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = tokens.cobaltAccent
-                        )
-                    } else if (product.isDirectToConsumer) {
+                    val ecoRating = remember(product) { SustainabilityEngine.evaluateProduct(product) }
+                    SustainabilityBadgePill(
+                        rating = ecoRating,
+                        compact = true,
+                        modifier = Modifier.testTag("discover_eco_badge_${product.id}")
+                    )
+                    if (product.isDirectToConsumer) {
                         EditorialTagPill(
                             text = "D2C",
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,

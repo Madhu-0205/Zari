@@ -27,8 +27,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.Luggage
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -39,7 +42,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SecondaryScrollableTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
@@ -57,17 +61,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.FestiveEventCategory
+import com.example.data.model.FestiveWardrobeSuggestion
 import com.example.data.model.Garment
 import com.example.data.model.GarmentCategory
 import com.example.data.model.PlannerEntry
 import com.example.ui.MainViewModel
 import com.example.ui.UiState
+import com.example.ui.components.CustomWeddingSuiteDialog
 import com.example.ui.components.EditorialBannerCard
 import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialSelectableChip
 import com.example.ui.components.EditorialTagPill
 import com.example.ui.components.EditorialTopBar
+import com.example.ui.components.FestiveEventSuggestionCard
 import com.example.ui.components.GarmentVisualThumbnail
 import com.example.ui.components.MonthlyOutfitCalendarCard
 import com.example.ui.components.PlannerEditDialog
@@ -84,9 +92,16 @@ import java.util.Locale
 
 private enum class PlannerMode(val label: String) {
     CALENDAR("Calendar"),
+    FESTIVE("Festive"),
     AGENDA("Agenda"),
     HISTORY("History"),
     PACKING("Packing")
+}
+
+private enum class FestiveCategoryFilter(val label: String) {
+    ALL("All Celebrations"),
+    WEDDINGS("Indian Weddings"),
+    FESTIVALS("Cultural Festivals")
 }
 
 private enum class TripClimate(val label: String, val tip: String) {
@@ -100,7 +115,10 @@ private enum class TripClimate(val label: String, val tip: String) {
 @Composable
 fun PlannerScreen(
     viewModel: MainViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenProduct: (String) -> Unit = {},
+    onOpenOutfitPreview: () -> Unit = {},
+    onOpenStyleStudio: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -108,6 +126,7 @@ fun PlannerScreen(
     val garmentsUi by viewModel.garmentsState.collectAsStateWithLifecycle()
     val outfitsUi by viewModel.outfitsState.collectAsStateWithLifecycle()
     val dailyOutfits by viewModel.dailyRecommendations.collectAsStateWithLifecycle()
+    val festiveSuggestions by viewModel.festiveSuggestions.collectAsStateWithLifecycle()
     val banner by viewModel.statusBanner.collectAsStateWithLifecycle()
 
     val entries = (plannerUi as? UiState.Success)?.data.orEmpty().sortedBy { it.dateKey }
@@ -122,9 +141,11 @@ fun PlannerScreen(
     var displayMonth by remember { mutableIntStateOf(initialCal.get(Calendar.MONTH)) }
     var selectedDateKey by remember { mutableStateOf(todayDateKey) }
     var occasionFilter by remember { mutableStateOf(PlannerOccasionFilter.ALL) }
+    var festiveCategoryFilter by remember { mutableStateOf(FestiveCategoryFilter.ALL) }
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showFestiveSuiteDialog by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<PlannerEntry?>(null) }
 
     fun selectAndFocusDate(dateKey: String) {
@@ -143,7 +164,7 @@ fun PlannerScreen(
         topBar = {
             EditorialTopBar(
                 eyebrow = "ATELIER SCHEDULE",
-                title = "Outfit Planner",
+                title = "Outfit & Festive Planner",
                 onBack = onBack
             )
         },
@@ -151,17 +172,21 @@ fun PlannerScreen(
             if (selectedTab != PlannerMode.PACKING.ordinal) {
                 FloatingActionButton(
                     onClick = {
-                        val defaultOccasion = when (occasionFilter) {
-                            PlannerOccasionFilter.FESTIVAL -> "Festival / Puja"
-                            PlannerOccasionFilter.WORK -> "Work Event"
-                            PlannerOccasionFilter.WEDDING -> "Wedding"
-                            PlannerOccasionFilter.ALL -> "Work Event"
+                        if (selectedTab == PlannerMode.FESTIVE.ordinal) {
+                            showFestiveSuiteDialog = true
+                        } else {
+                            val defaultOccasion = when (occasionFilter) {
+                                PlannerOccasionFilter.FESTIVAL -> "Festival / Puja"
+                                PlannerOccasionFilter.WORK -> "Work Event"
+                                PlannerOccasionFilter.WEDDING -> "Wedding"
+                                PlannerOccasionFilter.ALL -> "Work Event"
+                            }
+                            editingEntry = PlannerEntry(
+                                dateKey = selectedDateKey,
+                                occasion = defaultOccasion
+                            )
+                            showAddDialog = true
                         }
-                        editingEntry = PlannerEntry(
-                            dateKey = selectedDateKey,
-                            occasion = defaultOccasion
-                        )
-                        showAddDialog = true
                     },
                     shape = RoundedCornerShape(14.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -180,8 +205,9 @@ fun PlannerScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             val tokens = LocalAtelierTokens.current
-            SecondaryTabRow(
+            SecondaryScrollableTabRow(
                 selectedTabIndex = selectedTab,
+                edgePadding = 12.dp,
                 containerColor = MaterialTheme.colorScheme.background,
                 contentColor = tokens.cobaltAccent,
                 indicator = {
@@ -200,6 +226,7 @@ fun PlannerScreen(
                         onClick = { selectedTab = idx },
                         selectedContentColor = tokens.cobaltAccent,
                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("planner_tab_${mode.name.lowercase()}"),
                         text = {
                             Text(
                                 text = mode.label,
@@ -231,6 +258,7 @@ fun PlannerScreen(
                         todayDateKey = todayDateKey,
                         entries = entries,
                         garments = garments,
+                        festiveSuggestions = festiveSuggestions,
                         occasionFilter = occasionFilter,
                         onOccasionFilterChange = { occasionFilter = it },
                         onSelectDate = ::selectAndFocusDate,
@@ -249,12 +277,58 @@ fun PlannerScreen(
                             editingEntry = PlannerEntry(dateKey = dateKey, occasion = presetOccasion)
                             showAddDialog = true
                         },
+                        onScheduleFestiveSuggestion = { suggestion ->
+                            viewModel.scheduleFestiveSuggestion(suggestion) {
+                                selectAndFocusDate(suggestion.event.dateKey)
+                            }
+                        },
+                        onPreviewFestiveSuggestion = { suggestion ->
+                            viewModel.openOutfitPreview(suggestion.curatedOutfit)
+                            onOpenOutfitPreview()
+                        },
+                        onOpenFestiveStudio = { suggestion ->
+                            viewModel.setStudioDraft(
+                                garmentIds = suggestion.curatedOutfit.garmentIds,
+                                title = suggestion.curatedTitle,
+                                occasion = suggestion.curatedOutfit.occasion
+                            )
+                            onOpenStyleStudio()
+                        },
+                        onOpenProduct = onOpenProduct,
+                        onOpenFestiveTab = { selectedTab = PlannerMode.FESTIVE.ordinal },
                         onEdit = { entry ->
                             editingEntry = entry
                             showAddDialog = true
                         },
                         onToggleWorn = viewModel::togglePlannerWorn,
                         onDelete = { viewModel.deletePlannerEntry(it.id) }
+                    )
+                }
+                PlannerMode.FESTIVE -> {
+                    FestiveCalendarTab(
+                        suggestions = festiveSuggestions,
+                        entries = entries,
+                        filter = festiveCategoryFilter,
+                        onFilterChange = { festiveCategoryFilter = it },
+                        onOpenPlanSuite = { showFestiveSuiteDialog = true },
+                        onScheduleSuggestion = { suggestion ->
+                            viewModel.scheduleFestiveSuggestion(suggestion) {
+                                selectAndFocusDate(suggestion.event.dateKey)
+                            }
+                        },
+                        onPreviewSuggestion = { suggestion ->
+                            viewModel.openOutfitPreview(suggestion.curatedOutfit)
+                            onOpenOutfitPreview()
+                        },
+                        onOpenStudio = { suggestion ->
+                            viewModel.setStudioDraft(
+                                garmentIds = suggestion.curatedOutfit.garmentIds,
+                                title = suggestion.curatedTitle,
+                                occasion = suggestion.curatedOutfit.occasion
+                            )
+                            onOpenStyleStudio()
+                        },
+                        onOpenProduct = onOpenProduct
                     )
                 }
                 PlannerMode.AGENDA -> {
@@ -323,6 +397,25 @@ fun PlannerScreen(
             }
         )
     }
+
+    if (showFestiveSuiteDialog) {
+        CustomWeddingSuiteDialog(
+            initialDateKey = selectedDateKey,
+            onDismiss = { showFestiveSuiteDialog = false },
+            onCreateWeddingSuite = { weddingTitle, weddingDateKey ->
+                viewModel.scheduleCustomWeddingSuite(weddingTitle, weddingDateKey) {
+                    showFestiveSuiteDialog = false
+                    selectAndFocusDate(weddingDateKey)
+                }
+            },
+            onCreateSingleFestival = { festivalTitle, festivalDateKey, category ->
+                viewModel.scheduleCustomFestival(festivalTitle, festivalDateKey, category) {
+                    showFestiveSuiteDialog = false
+                    selectAndFocusDate(festivalDateKey)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -333,18 +426,30 @@ private fun CalendarViewTab(
     todayDateKey: String,
     entries: List<PlannerEntry>,
     garments: List<Garment>,
+    festiveSuggestions: List<FestiveWardrobeSuggestion>,
     occasionFilter: PlannerOccasionFilter,
     onOccasionFilterChange: (PlannerOccasionFilter) -> Unit,
     onSelectDate: (String) -> Unit,
     onShiftMonth: (Int) -> Unit,
     onJumpToToday: () -> Unit,
     onScheduleForDate: (dateKey: String, presetOccasion: String) -> Unit,
+    onScheduleFestiveSuggestion: (FestiveWardrobeSuggestion) -> Unit,
+    onPreviewFestiveSuggestion: (FestiveWardrobeSuggestion) -> Unit,
+    onOpenFestiveStudio: (FestiveWardrobeSuggestion) -> Unit,
+    onOpenProduct: (String) -> Unit,
+    onOpenFestiveTab: () -> Unit,
     onEdit: (PlannerEntry) -> Unit,
     onToggleWorn: (PlannerEntry) -> Unit,
     onDelete: (PlannerEntry) -> Unit
 ) {
     val tokens = LocalAtelierTokens.current
     val entriesByDate = remember(entries) { entries.groupBy { it.dateKey } }
+    val festiveEventsByDate = remember(festiveSuggestions) {
+        festiveSuggestions.map { it.event }.groupBy { it.dateKey }
+    }
+    val selectedDayFestiveSuggestions = remember(festiveSuggestions, selectedDateKey) {
+        festiveSuggestions.filter { it.event.dateKey == selectedDateKey }
+    }
     val selectedDayEntries = remember(entriesByDate, selectedDateKey, occasionFilter) {
         entriesByDate[selectedDateKey].orEmpty().filter { it.matchesOccasionFilter(occasionFilter) }
     }
@@ -356,6 +461,9 @@ private fun CalendarViewTab(
         entries
             .filter { !it.worn && it.dateKey >= todayDateKey && it.matchesOccasionFilter(occasionFilter) }
             .take(5)
+    }
+    val nextFestivePreview = remember(festiveSuggestions, todayDateKey) {
+        festiveSuggestions.filter { it.event.dateKey >= todayDateKey }.take(4)
     }
 
     LazyColumn(
@@ -400,7 +508,8 @@ private fun CalendarViewTab(
                 onPreviousMonth = { onShiftMonth(-1) },
                 onNextMonth = { onShiftMonth(1) },
                 onJumpToToday = onJumpToToday,
-                modifier = Modifier.testTag("planner_monthly_calendar")
+                modifier = Modifier.testTag("planner_monthly_calendar"),
+                festiveEventsByDate = festiveEventsByDate
             )
         }
 
@@ -499,6 +608,111 @@ private fun CalendarViewTab(
             }
         }
 
+        if (selectedDayFestiveSuggestions.isNotEmpty()) {
+            item(key = "selected_day_festive_header") {
+                EditorialSectionHeader(
+                    eyebrow = "FESTIVE CALENDAR MATCH",
+                    title = "Curated Ceremony & Festival Suggestion"
+                )
+            }
+            items(selectedDayFestiveSuggestions, key = { "sel_fest_${it.event.id}" }) { suggestion ->
+                val isScheduled = entries.any {
+                    it.dateKey == suggestion.event.dateKey &&
+                        (it.outfitId == suggestion.curatedOutfit.id || it.outfitTitle == suggestion.curatedTitle)
+                }
+                FestiveEventSuggestionCard(
+                    suggestion = suggestion,
+                    isScheduledOnCalendar = isScheduled,
+                    onScheduleLook = onScheduleFestiveSuggestion,
+                    onPreviewOutfit = onPreviewFestiveSuggestion,
+                    onOpenStudio = onOpenFestiveStudio,
+                    onOpenProduct = onOpenProduct
+                )
+            }
+        }
+
+        if (nextFestivePreview.isNotEmpty()) {
+            item(key = "festive_horizon_preview") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EditorialSectionHeader(
+                        eyebrow = "INDIAN WEDDINGS & FESTIVALS",
+                        title = "Upcoming Celebrations",
+                        actionLabel = "All Festive",
+                        onActionClick = onOpenFestiveTab
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.testTag("planner_festive_horizon_row")
+                    ) {
+                        items(nextFestivePreview, key = { "peek_${it.event.id}" }) { suggestion ->
+                            val ev = suggestion.event
+                            val isWed = ev.category == FestiveEventCategory.WEDDING_FUNCTION
+                            Surface(
+                                onClick = { onSelectDate(ev.dateKey) },
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surface,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    0.75.dp,
+                                    if (isWed) tokens.goldHairlineBorder else tokens.hairlineBorder
+                                ),
+                                modifier = Modifier
+                                    .width(214.dp)
+                                    .testTag("planner_festive_peek_${ev.id}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = ev.monthDayLabel.uppercase(),
+                                            style = EditorialEyebrowStyle.merge(TabularNumericStyle),
+                                            color = if (isWed) tokens.vermilionCampaign else tokens.zariGold
+                                        )
+                                        EditorialTagPill(
+                                            text = "${suggestion.readinessPercent}% ready",
+                                            containerColor = tokens.zariGoldContainer,
+                                            contentColor = tokens.onZariGoldContainer
+                                        )
+                                    }
+                                    Text(
+                                        text = ev.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = suggestion.curatedTitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenFestiveTab,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.zariGold),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("planner_open_festive_tab_btn")
+                    ) {
+                        Icon(Icons.Outlined.Celebration, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Open Festive & Wedding Planner")
+                    }
+                }
+            }
+        }
+
         if (upcomingFiltered.isNotEmpty()) {
             item(key = "upcoming_highlights_header") {
                 Spacer(Modifier.height(4.dp))
@@ -547,6 +761,107 @@ private fun CalendarViewTab(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FestiveCalendarTab(
+    suggestions: List<FestiveWardrobeSuggestion>,
+    entries: List<PlannerEntry>,
+    filter: FestiveCategoryFilter,
+    onFilterChange: (FestiveCategoryFilter) -> Unit,
+    onOpenPlanSuite: () -> Unit,
+    onScheduleSuggestion: (FestiveWardrobeSuggestion) -> Unit,
+    onPreviewSuggestion: (FestiveWardrobeSuggestion) -> Unit,
+    onOpenStudio: (FestiveWardrobeSuggestion) -> Unit,
+    onOpenProduct: (String) -> Unit
+) {
+    val tokens = LocalAtelierTokens.current
+    val filtered = remember(suggestions, filter) {
+        when (filter) {
+            FestiveCategoryFilter.ALL -> suggestions
+            FestiveCategoryFilter.WEDDINGS -> suggestions.filter {
+                it.event.category == FestiveEventCategory.WEDDING_FUNCTION
+            }
+            FestiveCategoryFilter.FESTIVALS -> suggestions.filter {
+                it.event.category == FestiveEventCategory.CULTURAL_FESTIVAL
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .widthIn(max = 820.dp)
+            .fillMaxSize()
+            .testTag("planner_festive_scroll"),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item(key = "festive_tab_header") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    EditorialSectionHeader(
+                        eyebrow = "INDIAN FESTIVE HORIZON",
+                        title = "Weddings & Festivals (${filtered.size})",
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = onOpenPlanSuite,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("planner_add_wedding_suite_btn")
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Plan Wedding")
+                    }
+                }
+                Text(
+                    text = "Upcoming Indian wedding rituals and cultural festivals paired with ready-to-wear looks from your Zari wardrobe.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("festive_filter_row")
+                ) {
+                    items(FestiveCategoryFilter.entries, key = { it.name }) { cat ->
+                        val tag = when (cat) {
+                            FestiveCategoryFilter.ALL -> "festive_filter_all"
+                            FestiveCategoryFilter.WEDDINGS -> "festive_filter_weddings"
+                            FestiveCategoryFilter.FESTIVALS -> "festive_filter_festivals"
+                        }
+                        EditorialSelectableChip(
+                            label = cat.label,
+                            selected = filter == cat,
+                            onClick = { onFilterChange(cat) },
+                            modifier = Modifier.testTag(tag)
+                        )
+                    }
+                }
+            }
+        }
+
+        items(filtered, key = { it.event.id }) { suggestion ->
+            val isScheduled = entries.any {
+                it.dateKey == suggestion.event.dateKey &&
+                    (it.outfitId == suggestion.curatedOutfit.id || it.outfitTitle == suggestion.curatedTitle)
+            }
+            FestiveEventSuggestionCard(
+                suggestion = suggestion,
+                isScheduledOnCalendar = isScheduled,
+                onScheduleLook = onScheduleSuggestion,
+                onPreviewOutfit = onPreviewSuggestion,
+                onOpenStudio = onOpenStudio,
+                onOpenProduct = onOpenProduct
+            )
         }
     }
 }

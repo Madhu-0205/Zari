@@ -42,6 +42,7 @@ import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialTagPill
 import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.GarmentVisualThumbnail
+import com.example.ui.components.WardrobeEcoSummaryCard
 import com.example.ui.components.formatInr
 import com.example.ui.theme.EditorialEyebrowStyle
 import com.example.ui.theme.LocalAtelierTokens
@@ -58,6 +59,7 @@ fun WardrobeAnalyticsScreen(
 
     val tokens = LocalAtelierTokens.current
     val analytics by viewModel.analyticsSummary.collectAsStateWithLifecycle()
+    val ecoProfile by viewModel.wardrobeEcoProfile.collectAsStateWithLifecycle()
     val garmentsUi by viewModel.garmentsState.collectAsStateWithLifecycle()
     val garments = remember(garmentsUi) {
         (garmentsUi as? UiState.Success)?.data.orEmpty().filter { !it.archived }
@@ -119,6 +121,15 @@ fun WardrobeAnalyticsScreen(
                             value = if (analytics.averageCostPerWearInr > 0) formatInr(analytics.averageCostPerWearInr) else "—",
                             subtitle = "${analytics.unwornGemsCount} unworn piece(s)",
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (ecoProfile.totalEvaluated > 0) {
+                    item(key = "analytics_eco_index") {
+                        WardrobeEcoSummaryCard(
+                            profile = ecoProfile,
+                            onTopGarmentClick = onOpenGarment
                         )
                     }
                 }

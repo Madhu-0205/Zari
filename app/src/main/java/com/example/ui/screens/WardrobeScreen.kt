@@ -30,11 +30,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.LocalLaundryService
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -58,13 +62,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.localizedCopy
 import com.example.data.model.GarmentCategory
 import com.example.data.model.WearStyleCategory
+import com.example.domain.SustainabilityEngine
 import com.example.ui.MainViewModel
 import com.example.ui.UiState
+import com.example.ui.components.AccessoryMatchPanel
+import com.example.ui.components.BlouseCustomizerPanel
 import com.example.ui.components.EditorialBannerCard
 import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.EditorialErrorState
@@ -72,7 +80,9 @@ import com.example.ui.components.EditorialSearchField
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialSelectableChip
 import com.example.ui.components.EditorialSkeletonLoading
+import com.example.ui.components.EditorialTagPill
 import com.example.ui.components.GarmentArchiveCard
+import com.example.ui.components.SareeDrapeGuidePanel
 import com.example.ui.components.formatInr
 import com.example.ui.theme.EditorialEyebrowStyle
 import com.example.ui.theme.LocalAtelierTokens
@@ -81,8 +91,8 @@ import com.example.ui.theme.TabularNumericStyle
 private enum class WearStyleFilter(val testTag: String, val styleCategory: WearStyleCategory?) {
     ALL("wardrobe_style_filter_all", null),
     ETHNIC("wardrobe_style_filter_ethnic", WearStyleCategory.ETHNIC),
-    WESTERN("wardrobe_style_filter_western", WearStyleCategory.WESTERN),
-    FUSION("wardrobe_style_filter_fusion", WearStyleCategory.FUSION)
+    FUSION("wardrobe_style_filter_fusion", WearStyleCategory.FUSION),
+    WESTERN("wardrobe_style_filter_western", WearStyleCategory.WESTERN)
 }
 
 private enum class WardrobeShelf(val label: String) {
@@ -97,7 +107,25 @@ private enum class WardrobeSort(val label: String) {
     RECENT("Recent"),
     MOST_WORN("Most Worn"),
     LEAST_WORN("Least Worn"),
-    PRICE_DESC("Value High-Low")
+    PRICE_DESC("Value High-Low"),
+    ECO_DESC("Eco Rating")
+}
+
+private fun categoryOrganizerDisplayTitle(cat: GarmentCategory): String = when (cat) {
+    GarmentCategory.ETHNIC -> "Indian Ethnic (Kurtas & Heritage)"
+    GarmentCategory.SETS -> "Dresses, Sarees & Lehengas"
+    GarmentCategory.TOPS -> "Tops & Shirts"
+    GarmentCategory.BOTTOMS -> "Bottoms, Churidars & Trousers"
+    GarmentCategory.OUTERWEAR -> "Bandhgalas, Dupattas & Layers"
+    GarmentCategory.FOOTWEAR -> "Footwear (Juttis, Loafers & Sneakers)"
+    GarmentCategory.ACCESSORIES -> "Accessories (Jhumkas, Bags & Watches)"
+}
+
+private enum class WardrobeScreenTab(val label: String, val tag: String) {
+    ARCHIVE("Archive", "wardrobe_tab_archive"),
+    ACCESSORIES("Accessory Match", "wardrobe_tab_accessories"),
+    DRAPE_GUIDE("Drape Guide", "wardrobe_tab_drape_guide"),
+    BLOUSE_STUDIO("Blouse Atelier", "wardrobe_tab_blouse_atelier")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -107,7 +135,11 @@ fun WardrobeScreen(
     onOpenAddGarment: () -> Unit,
     onOpenGarmentDetail: (String) -> Unit,
     onOpenStyleStudio: () -> Unit,
-    onOpenAnalytics: () -> Unit
+    onOpenAnalytics: () -> Unit,
+    onOpenAddWithCategory: (String) -> Unit = { onOpenAddGarment() },
+    onOpenAiSaathi: () -> Unit = {},
+    onOpenDiscover: () -> Unit = {},
+    onOpenProduct: (String) -> Unit = {}
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val copy = localizedCopy(prefs.language)
@@ -116,14 +148,22 @@ fun WardrobeScreen(
 
     val garmentsUi by viewModel.garmentsState.collectAsStateWithLifecycle()
     val analytics by viewModel.analyticsSummary.collectAsStateWithLifecycle()
+    val gapReport by viewModel.wardrobeGapReport.collectAsStateWithLifecycle()
+    val accessoryPlans by viewModel.accessoryPairingPlans.collectAsStateWithLifecycle()
+    val blouseAiState by viewModel.blouseAiState.collectAsStateWithLifecycle()
     val banner by viewModel.statusBanner.collectAsStateWithLifecycle()
 
+    var activeTab by remember { mutableStateOf(WardrobeScreenTab.ARCHIVE) }
+    var selectedDrapeStyleId by remember { mutableStateOf<String?>(null) }
+    var selectedBlouseWeaveId by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var selectedWearStyle by remember { mutableStateOf(WearStyleFilter.ALL) }
     var selectedCategory by remember { mutableStateOf("All") }
     var selectedShelf by remember { mutableStateOf(WardrobeShelf.ALL) }
     var selectedSeason by remember { mutableStateOf("All") }
+    var ecoOnly by remember { mutableStateOf(false) }
     var sortBy by remember { mutableStateOf(WardrobeSort.RECENT) }
+    var groupedByCategory by remember { mutableStateOf(true) }
 
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
@@ -131,7 +171,7 @@ fun WardrobeScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            if (!selectionMode) {
+            if (!selectionMode && activeTab == WardrobeScreenTab.ARCHIVE) {
                 FloatingActionButton(
                     onClick = onOpenAddGarment,
                     shape = RoundedCornerShape(14.dp),
@@ -232,27 +272,198 @@ fun WardrobeScreen(
             }
         }
     ) { innerPadding ->
-        when (val state = garmentsUi) {
-            is UiState.Loading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    EditorialSkeletonLoading()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("wardrobe_tabs_row"),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(WardrobeScreenTab.entries, key = { it.name }) { tab ->
+                            val selected = activeTab == tab
+                            Surface(
+                                onClick = {
+                                    activeTab = tab
+                                    if (tab != WardrobeScreenTab.ARCHIVE) {
+                                        selectionMode = false
+                                        selectedIds = emptySet()
+                                    }
+                                },
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (selected) tokens.zariGoldContainer else MaterialTheme.colorScheme.background,
+                                border = BorderStroke(
+                                    width = if (selected) 1.25.dp else 0.75.dp,
+                                    color = if (selected) tokens.zariGold else tokens.hairlineBorder
+                                ),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag(tab.tag)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = tab.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) tokens.onZariGoldContainer else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 0.75.dp, color = tokens.hairlineBorder)
                 }
             }
-            is UiState.Error -> {
+
+            if (activeTab == WardrobeScreenTab.ACCESSORIES) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .padding(20.dp)
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("wardrobe_accessory_match_tab"),
+                    contentAlignment = Alignment.TopCenter
                 ) {
-                    EditorialErrorState(message = state.message)
+                    AccessoryMatchPanel(
+                        plans = accessoryPlans,
+                        isStudioContext = false,
+                        onApplyOwnedToBoard = { garment, _ ->
+                            viewModel.setStudioDraft(
+                                garmentIds = listOf(garment.id),
+                                title = "Accessory Styling · ${garment.name}",
+                                occasion = garment.occasions.firstOrNull() ?: "Festive & Occasion"
+                            )
+                            onOpenStyleStudio()
+                        },
+                        onOpenOutfitInStudio = { plan ->
+                            val prefilled = (plan.baseGarments.map { it.id } +
+                                listOfNotNull(
+                                    plan.jhumkaMatch.ownedGarment?.id,
+                                    plan.potliMatch.ownedGarment?.id,
+                                    plan.mojriMatch.ownedGarment?.id
+                                )).distinct()
+                            viewModel.setStudioDraft(
+                                garmentIds = prefilled,
+                                title = plan.outfitTitle,
+                                occasion = plan.occasion
+                            )
+                            onOpenStyleStudio()
+                        },
+                        onOpenAddGarmentForCategory = onOpenAddWithCategory,
+                        onOpenProduct = onOpenProduct,
+                        onEmptyAddGarment = onOpenAddGarment,
+                        modifier = Modifier
+                            .widthIn(max = 880.dp)
+                            .fillMaxSize()
+                    )
                 }
-            }
-            is UiState.Success -> {
+            } else if (activeTab == WardrobeScreenTab.DRAPE_GUIDE) {
+                val allGarments = (garmentsUi as? UiState.Success)?.data.orEmpty()
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("wardrobe_drape_guide_tab"),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    SareeDrapeGuidePanel(
+                        wardrobeGarments = allGarments,
+                        onOpenGarmentDetail = onOpenGarmentDetail,
+                        onOpenAddSaree = { onOpenAddWithCategory(GarmentCategory.SETS.label) },
+                        onOpenProduct = onOpenProduct,
+                        onDesignMatchingBlouse = { weaveId ->
+                            selectedBlouseWeaveId = weaveId
+                            activeTab = WardrobeScreenTab.BLOUSE_STUDIO
+                        },
+                        initialStyleId = selectedDrapeStyleId,
+                        modifier = Modifier
+                            .widthIn(max = 880.dp)
+                            .fillMaxSize()
+                    )
+                }
+            } else if (activeTab == WardrobeScreenTab.BLOUSE_STUDIO) {
+                val allGarments = (garmentsUi as? UiState.Success)?.data.orEmpty()
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("wardrobe_blouse_atelier_tab"),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (banner != null) {
+                        EditorialBannerCard(
+                            message = banner.orEmpty(),
+                            onDismiss = viewModel::clearBanner,
+                            modifier = Modifier
+                                .widthIn(max = 880.dp)
+                                .padding(horizontal = 18.dp, vertical = 8.dp)
+                        )
+                    }
+                    BlouseCustomizerPanel(
+                        wardrobeGarments = allGarments,
+                        aiState = blouseAiState,
+                        onRequestAiMatch = { weave, occasion, userReq, ownedName, onApply ->
+                            viewModel.generateAiBlouseMatch(
+                                weave = weave,
+                                occasion = occasion,
+                                userRequest = userReq,
+                                ownedSareeName = ownedName,
+                                onRecommendationReady = onApply
+                            )
+                        },
+                        onResetAiState = viewModel::resetBlouseAiState,
+                        onSaveBlouseToWardrobe = { selection, aiTitle, aiCareTip ->
+                            viewModel.saveCustomBlouseToWardrobe(
+                                selection = selection,
+                                aiTitle = aiTitle,
+                                aiCareTip = aiCareTip
+                            )
+                        },
+                        onOpenDrapeGuide = { drapeStyleId ->
+                            selectedDrapeStyleId = drapeStyleId
+                            activeTab = WardrobeScreenTab.DRAPE_GUIDE
+                        },
+                        initialWeaveId = selectedBlouseWeaveId,
+                        modifier = Modifier
+                            .widthIn(max = 880.dp)
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                }
+            } else {
+                when (val state = garmentsUi) {
+                    is UiState.Loading -> {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            EditorialSkeletonLoading()
+                        }
+                    }
+                    is UiState.Error -> {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(20.dp)
+                        ) {
+                            EditorialErrorState(message = state.message)
+                        }
+                    }
+                    is UiState.Success -> {
                 val allGarments = state.data
                 val shelfScoped = remember(allGarments, selectedShelf) {
                     allGarments.filter { g ->
@@ -268,13 +479,20 @@ fun WardrobeScreen(
                 val styleCounts = remember(shelfScoped) {
                     shelfScoped.groupingBy { it.wearStyleCategory() }.eachCount()
                 }
-                val filtered = remember(shelfScoped, query, selectedWearStyle, selectedCategory, selectedSeason, sortBy) {
+                val ecoRatingsById = remember(shelfScoped) {
+                    shelfScoped.associate { g -> g.id to SustainabilityEngine.evaluateGarment(g) }
+                }
+                val ecoCertifiedCount = remember(ecoRatingsById) {
+                    ecoRatingsById.values.count { it.isEcoCertified }
+                }
+                val filtered = remember(shelfScoped, query, selectedWearStyle, selectedCategory, selectedSeason, ecoOnly, sortBy) {
                     shelfScoped
                         .filter { g ->
                             val matchesWearStyle = selectedWearStyle.styleCategory == null ||
                                 g.wearStyleCategory() == selectedWearStyle.styleCategory
                             val matchesCat = selectedCategory == "All" || g.category == selectedCategory
                             val matchesSeason = selectedSeason == "All" || g.seasons.any { it.equals(selectedSeason, true) }
+                            val matchesEco = !ecoOnly || (ecoRatingsById[g.id]?.isEcoCertified == true)
                             val matchesQuery = query.isBlank() ||
                                 g.name.contains(query, true) ||
                                 g.color.contains(query, true) ||
@@ -282,7 +500,7 @@ fun WardrobeScreen(
                                 g.fabric.contains(query, true) ||
                                 g.subcategory.contains(query, true) ||
                                 g.wearStyleCategory().label.contains(query, true)
-                            matchesWearStyle && matchesCat && matchesSeason && matchesQuery
+                            matchesWearStyle && matchesCat && matchesSeason && matchesEco && matchesQuery
                         }
                         .let { list ->
                             when (sortBy) {
@@ -290,6 +508,7 @@ fun WardrobeScreen(
                                 WardrobeSort.MOST_WORN -> list.sortedByDescending { it.wearCount }
                                 WardrobeSort.LEAST_WORN -> list.sortedBy { it.wearCount }
                                 WardrobeSort.PRICE_DESC -> list.sortedByDescending { it.priceInr }
+                                WardrobeSort.ECO_DESC -> list.sortedByDescending { ecoRatingsById[it.id]?.score ?: 0 }
                             }
                         }
                 }
@@ -298,7 +517,8 @@ fun WardrobeScreen(
                     selectedWearStyle != WearStyleFilter.ALL ||
                     selectedCategory != "All" ||
                     selectedShelf != WardrobeShelf.ALL ||
-                    selectedSeason != "All"
+                    selectedSeason != "All" ||
+                    ecoOnly
 
                 fun resetFilters() {
                     query = ""
@@ -306,15 +526,20 @@ fun WardrobeScreen(
                     selectedCategory = "All"
                     selectedShelf = WardrobeShelf.ALL
                     selectedSeason = "All"
+                    ecoOnly = false
                 }
 
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 152.dp),
                         modifier = Modifier
                             .widthIn(max = 960.dp)
                             .fillMaxSize()
-                            .padding(innerPadding)
                             .testTag("wardrobe_grid"),
                         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 96.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -427,7 +652,7 @@ fun WardrobeScreen(
                                 ) {
                                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Add Dress, Saree or Garment")
+                                    Text("Add Dress, Top, Bottom, Footwear or Accessory")
                                 }
 
                                 Row(
@@ -463,10 +688,207 @@ fun WardrobeScreen(
                                     }
                                 }
 
+                                // Organized Category Shelf Map (Indian Ethnic -> Dresses & Sets -> Tops -> Bottoms -> Outerwear -> Footwear -> Accessories)
+                                val shelfCountsByCat = remember(shelfScoped) {
+                                    GarmentCategory.entries.associateWith { cat ->
+                                        shelfScoped.count { it.category.equals(cat.label, ignoreCase = true) }
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.large)
+                                        .border(0.75.dp, tokens.goldHairlineBorder, MaterialTheme.shapes.large)
+                                        .padding(14.dp)
+                                        .testTag("wardrobe_category_organizer_card"),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "ORGANIZED CLOSET SHELVES",
+                                                style = EditorialEyebrowStyle,
+                                                color = tokens.zariGold
+                                            )
+                                            Text(
+                                                text = "${gapReport.coveredCategories.size} of ${GarmentCategory.entries.size} categories ready",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        Surface(
+                                            onClick = { groupedByCategory = !groupedByCategory },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.background,
+                                            border = BorderStroke(0.75.dp, tokens.hairlineBorder),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("wardrobe_view_grouped_btn")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (groupedByCategory) Icons.Outlined.ViewAgenda else Icons.Outlined.GridView,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = tokens.cobaltAccent
+                                                )
+                                                Text(
+                                                    text = if (groupedByCategory) "Grouped" else "Flat Grid",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = tokens.cobaltAccent
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.testTag("wardrobe_organizer_row")
+                                    ) {
+                                        items(GarmentCategory.entries, key = { it.name }) { cat ->
+                                            val count = shelfCountsByCat[cat] ?: 0
+                                            val isSelected = selectedCategory == cat.label
+                                            Surface(
+                                                onClick = {
+                                                    if (count == 0) {
+                                                        onOpenAddWithCategory(cat.label)
+                                                    } else {
+                                                        selectedCategory = if (isSelected) "All" else cat.label
+                                                    }
+                                                },
+                                                shape = MaterialTheme.shapes.medium,
+                                                color = if (isSelected) tokens.zariGoldContainer else MaterialTheme.colorScheme.background,
+                                                border = BorderStroke(
+                                                    width = if (isSelected) 1.25.dp else 0.75.dp,
+                                                    color = when {
+                                                        isSelected -> tokens.zariGold
+                                                        count == 0 -> tokens.vermilionCampaign.copy(alpha = 0.45f)
+                                                        else -> tokens.hairlineBorder
+                                                    }
+                                                ),
+                                                modifier = Modifier
+                                                    .defaultMinSize(minWidth = 108.dp, minHeight = 56.dp)
+                                                    .testTag("wardrobe_organizer_cat_${cat.name.lowercase()}")
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = cat.label,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = if (isSelected) tokens.onZariGoldContainer else MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1
+                                                    )
+                                                    Text(
+                                                        text = if (count == 0) "+ Add" else "$count piece(s)",
+                                                        style = MaterialTheme.typography.labelSmall.merge(TabularNumericStyle),
+                                                        color = if (count == 0) tokens.vermilionCampaign else tokens.cobaltAccent,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (gapReport.missingItems.isNotEmpty()) {
+                                    val topGap = gapReport.missingItems.first()
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.medium)
+                                            .border(0.75.dp, tokens.hairlineBorder, MaterialTheme.shapes.medium)
+                                            .padding(12.dp)
+                                            .testTag("wardrobe_missing_gaps_card"),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "MISSING IN YOUR WARDROBE",
+                                                style = EditorialEyebrowStyle,
+                                                color = tokens.vermilionCampaign
+                                            )
+                                            EditorialTagPill(
+                                                text = "${gapReport.missingItems.size} GAP(S)",
+                                                containerColor = tokens.vermilionContainer,
+                                                contentColor = tokens.onVermilionContainer
+                                            )
+                                        }
+                                        Text(
+                                            text = gapReport.headline,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { onOpenAddWithCategory(topGap.category.label) },
+                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.cobaltAccent),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("wardrobe_add_missing_btn"),
+                                                shape = MaterialTheme.shapes.medium
+                                            ) {
+                                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    text = "Add ${topGap.category.label}",
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = onOpenAiSaathi,
+                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.zariGold),
+                                                border = BorderStroke(0.75.dp, tokens.goldHairlineBorder),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("wardrobe_ask_zari_btn"),
+                                                shape = MaterialTheme.shapes.medium
+                                            ) {
+                                                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Ask Zari", maxLines = 1)
+                                            }
+                                            IconButton(
+                                                onClick = onOpenDiscover,
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .border(0.75.dp, tokens.hairlineBorder, MaterialTheme.shapes.medium)
+                                                    .testTag("wardrobe_open_discover_btn")
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.Explore,
+                                                    contentDescription = "Browse missing pieces in Discover",
+                                                    tint = tokens.cobaltAccent,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
                                 EditorialSearchField(
                                     value = query,
                                     onValueChange = { query = it },
-                                    placeholder = "Search garment, ethnic, fusion, fabric, brand...",
+                                    placeholder = "Search ethnic, dresses, tops, bottoms, footwear, accessories...",
                                     modifier = Modifier.testTag("wardrobe_search_input")
                                 )
 
@@ -518,6 +940,14 @@ fun WardrobeScreen(
                                 }
 
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    item("eco_filter_chip") {
+                                        EditorialSelectableChip(
+                                            label = "Eco-Rated ($ecoCertifiedCount)",
+                                            selected = ecoOnly,
+                                            onClick = { ecoOnly = !ecoOnly },
+                                            modifier = Modifier.testTag("wardrobe_filter_eco")
+                                        )
+                                    }
                                     items(WardrobeShelf.entries) { shelf ->
                                         EditorialSelectableChip(
                                             label = shelf.label,
@@ -567,6 +997,7 @@ fun WardrobeScreen(
                                     ) {
                                         val activeSummary = buildList {
                                             if (selectedWearStyle != WearStyleFilter.ALL) add(selectedWearStyle.styleCategory?.label.orEmpty())
+                                            if (ecoOnly) add("Eco-Rated")
                                             if (selectedCategory != "All") add(selectedCategory)
                                             if (selectedShelf != WardrobeShelf.ALL) add(selectedShelf.label)
                                             if (selectedSeason != "All") add(selectedSeason)
@@ -643,6 +1074,77 @@ fun WardrobeScreen(
                                     }
                                 )
                             }
+                        } else if (groupedByCategory && selectedCategory == "All") {
+                            val groupedSections = GarmentCategory.entries.mapNotNull { cat ->
+                                val itemsInCat = filtered.filter { it.category.equals(cat.label, ignoreCase = true) }
+                                if (itemsInCat.isEmpty()) null else cat to itemsInCat
+                            }
+                            groupedSections.forEach { (cat, catGarments) ->
+                                item(
+                                    span = { GridItemSpan(maxLineSpan) },
+                                    key = "shelf_header_${cat.name}"
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 4.dp)
+                                            .testTag("wardrobe_shelf_header_${cat.name.lowercase()}"),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = cat.label.uppercase(),
+                                                style = EditorialEyebrowStyle,
+                                                color = tokens.zariGold
+                                            )
+                                            Text(
+                                                text = categoryOrganizerDisplayTitle(cat),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            EditorialTagPill(text = "${catGarments.size}")
+                                            TextButton(
+                                                onClick = { onOpenAddWithCategory(cat.label) },
+                                                modifier = Modifier
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("wardrobe_shelf_add_${cat.name.lowercase()}")
+                                            ) {
+                                                Text("+ Add")
+                                            }
+                                        }
+                                    }
+                                }
+                                items(
+                                    items = catGarments,
+                                    key = { it.id },
+                                    contentType = { "garment_archive_card" }
+                                ) { garment ->
+                                    val isSelected = garment.id in selectedIds
+                                    GarmentArchiveCard(
+                                        garment = garment,
+                                        selectionMode = selectionMode,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            if (selectionMode) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                selectedIds = if (isSelected) selectedIds - garment.id else selectedIds + garment.id
+                                            } else {
+                                                onOpenGarmentDetail(garment.id)
+                                            }
+                                        },
+                                        onToggleFavorite = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            viewModel.toggleFavorite(garment)
+                                        },
+                                        modifier = Modifier.testTag("garment_card_${garment.id}")
+                                    )
+                                }
+                            }
                         } else {
                             items(
                                 items = filtered,
@@ -673,6 +1175,8 @@ fun WardrobeScreen(
                     }
                 }
             }
+        }
+        }
         }
     }
 }

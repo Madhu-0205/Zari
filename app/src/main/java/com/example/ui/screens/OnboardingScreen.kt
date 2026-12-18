@@ -96,7 +96,7 @@ fun OnboardingScreen(
 
     fun buildProfile(completed: Boolean): UserProfile = UserProfile(
         userId = initialProfile?.userId.orEmpty(),
-        preferredName = preferredName.trim().ifBlank { "StyleSaathi Member" },
+        preferredName = preferredName.trim().ifBlank { "Zari Member" },
         presentationPreference = presentation,
         aesthetics = selectedAesthetics.toList(),
         categories = selectedCategories.toList(),
@@ -167,7 +167,7 @@ fun OnboardingScreen(
                                 .height(3.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(
-                                    if (idx <= step) tokens.cobaltAccent
+                                    if (idx <= step) tokens.zariGold
                                     else tokens.hairlineBorder
                                 )
                         )
@@ -348,7 +348,7 @@ fun OnboardingScreen(
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 listOf(
-                                    "Style my existing clothes" to "Instant daily looks & AI Saathi styling from your closet.",
+                                    "Style my existing clothes" to "Instant daily looks & Zari AI styling from your closet.",
                                     "Build my digital wardrobe" to "Photograph or pick garments to unlock analytics.",
                                     "Explore fashion inspiration" to "Browse curated Indian & global stories with Smart Buy checks."
                                 ).forEachIndexed { idx, (title, subtitle) ->
@@ -475,7 +475,7 @@ fun OnboardingScreen(
                             .testTag("onboarding_next_button"),
                         shape = MaterialTheme.shapes.medium
                     ) {
-                        Text(if (step < 3) "Continue" else "Enter StyleSaathi")
+                        Text(if (step < 3) "Continue" else "Enter Zari")
                     }
                 }
             }

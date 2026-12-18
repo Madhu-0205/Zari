@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "StyleSaathi"
+rootProject.name = "Zari"
 
 include(":app")

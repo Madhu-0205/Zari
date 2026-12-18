@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.OutfitEngine
+import com.example.domain.SustainabilityEngine
 import com.example.ui.MainViewModel
 import com.example.ui.UiState
 import com.example.ui.components.EditorialDialog
@@ -68,6 +69,8 @@ import com.example.ui.components.EditorialTagPill
 import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.GarmentVisualThumbnail
 import com.example.ui.components.OutfitCompositionStrip
+import com.example.ui.components.SustainabilityBadgePill
+import com.example.ui.components.SustainabilityScorecard
 import com.example.ui.components.formatInr
 import com.example.ui.theme.EditorialEyebrowStyle
 import com.example.ui.theme.LocalAtelierTokens
@@ -156,6 +159,9 @@ fun GarmentDetailScreen(
 
         val generatedLooks = remember(garment, allGarments) {
             OutfitEngine.outfitsForGarment(garment, allGarments)
+        }
+        val ecoRating = remember(garment) {
+            SustainabilityEngine.evaluateGarment(garment)
         }
 
         Box(
@@ -291,6 +297,7 @@ fun GarmentDetailScreen(
                             if (garment.aiConfidence > 0.0) {
                                 EditorialTagPill(text = "AI ${(garment.aiConfidence * 100).roundToInt()}%")
                             }
+                            SustainabilityBadgePill(rating = ecoRating)
                         }
                     }
                 }
@@ -321,6 +328,12 @@ fun GarmentDetailScreen(
                         Text(if (garment.priceInr > 0) "Paid ${formatInr(garment.priceInr)}" else "Price not set", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+
+                SustainabilityScorecard(
+                    rating = ecoRating,
+                    eyebrow = "WARDROBE ECO RATING",
+                    testTagPrefix = "garment"
+                )
 
                 // Quick actions
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

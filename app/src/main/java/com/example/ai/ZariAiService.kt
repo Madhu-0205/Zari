@@ -2,8 +2,15 @@ package com.example.ai
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.model.BlouseColorSwatch
+import com.example.data.model.BlouseCustomizerCatalog
+import com.example.data.model.BlouseCutStyle
+import com.example.data.model.BlouseEmbroideryOption
+import com.example.data.model.BlouseFabricOption
 import com.example.data.model.Garment
 import com.example.data.model.GarmentCategory
+import com.example.data.model.HandloomBorderOption
+import com.example.data.model.RegionalSareeWeave
 import com.example.data.model.UserProfile
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -26,7 +33,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
-private const val TAG = "StyleSaathiAI"
+private const val TAG = "ZariAI"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
@@ -66,6 +73,7 @@ data class AiChatMessage(
     val suggestedOutfitTitle: String? = null,
     val suggestedOccasion: String? = null,
     val compareProductId: String? = null,
+    val missingPieces: List<String> = emptyList(),
     val suggestedFollowUps: List<String> = emptyList(),
     val occasionTag: String? = null,
     val isError: Boolean = false
@@ -76,7 +84,40 @@ sealed interface StreamChunk {
     data class Completed(val fullText: String) : StreamChunk
 }
 
-open class StyleSaathiAiService {
+data class BlouseAiDesignRecommendation(
+    val weaveId: String,
+    val fabricId: String,
+    val colorId: String,
+    val embroideryId: String,
+    val borderId: String,
+    val cutId: String,
+    val designTitle: String,
+    val craftRationale: String,
+    val borderPlacementTip: String,
+    val stylingNotes: String,
+    val tailoringCareTip: String,
+    val harmonyConfidence: Double
+) {
+    fun resolveFabric(): BlouseFabricOption =
+        BlouseCustomizerCatalog.fabrics.firstOrNull { it.id == fabricId }
+            ?: BlouseCustomizerCatalog.fabrics.first()
+
+    fun resolveColor(): BlouseColorSwatch =
+        BlouseCustomizerCatalog.colorSwatches.firstOrNull { it.id == colorId }
+            ?: BlouseCustomizerCatalog.colorSwatches.first()
+
+    fun resolveEmbroidery(): BlouseEmbroideryOption =
+        BlouseCustomizerCatalog.embroideryOptions.firstOrNull { it.id == embroideryId }
+            ?: BlouseCustomizerCatalog.embroideryOptions.first()
+
+    fun resolveBorder(): HandloomBorderOption =
+        BlouseCustomizerCatalog.borderOptions.firstOrNull { it.id == borderId }
+            ?: BlouseCustomizerCatalog.borderOptions.first()
+
+    fun resolveCut(): BlouseCutStyle = BlouseCutStyle.fromId(cutId)
+}
+
+open class ZariAiService {
 
     companion object {
         fun buildStylistContextPrompt(
@@ -143,8 +184,16 @@ open class StyleSaathiAiService {
                 }
             }
 
+            val gapReport = com.example.domain.OutfitEngine.computeWardrobeGaps(wardrobe)
+            val gapSummary = if (gapReport.missingItems.isEmpty()) {
+                "All 7 wardrobe categories are covered (${gapReport.readyCount} ready pieces)."
+            } else {
+                "Ready Categories: ${gapReport.coveredCategories.joinToString { it.label }.ifBlank { "None" }}. " +
+                    "Missing Categories: ${gapReport.missingItems.joinToString("; ") { "${it.category.label} (${it.suggestedExamples})" }}."
+            }
+
             val occasionLine = cleanOccasion?.let {
-                "\nTarget Occasion Focus: $it (prioritize silhouette, textile breathability, footwear, and Indian craft balance suited for $it)"
+                "\nTarget Occasion Focus: $it (prioritize Indian heritage craft first where fitting, silhouette, textile breathability, footwear, and balanced accessorizing suited for $it)"
             }.orEmpty()
 
             return """
@@ -152,6 +201,8 @@ open class StyleSaathiAiService {
                 $profileSummary$occasionLine
                 Available Wardrobe (subset of ${wardrobe.count { !it.archived }} active pieces; ready=${wardrobe.count { !it.archived && !it.inLaundry }}):
                 $wardrobeContext
+                Wardrobe Coverage & Missing Pieces:
+                $gapSummary
                 Demo Catalog References (optional for Smart Buy gap comparisons):
                 $catalogHint
 
@@ -164,21 +215,24 @@ open class StyleSaathiAiService {
     private fun buildStylistSystemInstruction(): Content = content {
         text(
             """
-            You are AI Saathi, a warm, authoritative Indian & global personal fashion stylist for StyleSaathi.
+            You are Zari, a warm, authoritative Indian-first personal luxury fashion stylist for the Zari atelier app.
             Rules you must strictly follow:
-            1. Ground every owned-item recommendation ONLY in the user's provided wardrobe list (use exact item names and IDs). Never invent garments the user does not own.
-            2. Respect laundry status (`inLaundry=true`) and never recommend items currently in laundry.
-            3. Clearly distinguish OWNED wardrobe items from optional NEW catalog gap ideas.
-            4. Never judge the user's body, skin tone, gender expression, or budget.
-            5. Bring deep Indian fashion & textile mastery: Kurta, Bandhgala, Nehru Jacket, Saree, Lehenga, Anarkali, Dupatta drape, Dhoti/Palazzo, Jutti/Kolhapuri/Loafer pairing, Chanderi/Khadi/Mulmul/Raw Silk climate comfort, and refined Indo-Western fusion balance across Ethnic, Western, and Fusion wear.
-            6. Tailor every look explicitly to the user's Target Occasion Focus (if provided), local city climate, and aesthetic preferences.
-            7. Keep explanations crisp, editorial, and practical (2-4 concise paragraphs or bulleted outfit breakdowns: Hero Piece + Base/Bottom + Layer/Drape + Footwear/Accent).
-            8. At the very end of your response, if you built an outfit from owned items, append one structured line:
+            1. Indian-First Priority: Lead with Indian ethnic, regional heritage, and Indo-Western outfit options first (Kurta, Saree, Lehenga, Anarkali, Bandhgala, Salwar/Palazzo, Jutti/Kolhapuri, Jhumkas) before moving to western or casual options unless the user specifically asks only for western wear.
+            2. Ground every owned-item recommendation ONLY in the user's provided wardrobe list (use exact item names and IDs). Never invent garments the user does not own.
+            3. Respect laundry status (`inLaundry=true`) and never recommend items currently in laundry.
+            4. Missing-Piece Diagnosis: Always check the user's Wardrobe Coverage & Missing Pieces. Explicitly call out which pieces are missing from their clean wardrobe (e.g., Dresses/Sarees, Bottoms, Footwear, Accessories, Outerwear) and how adding or shopping them in Discover completes their looks.
+            5. Never judge the user's body, skin tone, gender expression, or budget.
+            6. Bring deep Indian regional mastery: Banarasi, Kanjeevaram, Chanderi, Phulkari, Patola, Jamdani, Kasavu, Bandhgala, Nehru Jacket, Dupatta drape, and Chanderi/Khadi/Mulmul climate comfort.
+            7. Tailor every look explicitly to the user's Target Occasion Focus (if provided), local city climate, and aesthetic preferences.
+            8. Keep explanations crisp, editorial, and practical (2-4 concise paragraphs or bulleted outfit breakdowns: Hero Piece + Base/Bottom + Layer/Drape + Footwear/Accent + What Is Missing).
+            9. At the very end of your response, if you built an outfit from owned items, append one structured line:
                OUTFIT_IDS: id1, id2, id3 | TITLE: <short editorial title> | OCCASION: <occasion>
+               If any garment categories or accessories are missing to complete the look or wardrobe, add:
+               MISSING_PIECES: <Category: example>; <Category: example>
                If comparing or recommending a new piece from the provided catalog IDs, optionally add:
                COMPARE_PRODUCT: <catalog_product_id>
                Always end with 2-3 tailored short follow-up prompt options separated by semicolons:
-               FOLLOW_UPS: Make it more festive; Swap footwear; Adapt for monsoon
+               FOLLOW_UPS: Make it more festive; Check what's missing; Copy a tradition look
             """.trimIndent()
         )
     }
@@ -241,6 +295,85 @@ open class StyleSaathiAiService {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
             generationConfig = recognitionConfig(ThinkingLevel.MINIMAL)
+        )
+    }
+
+    private val blouseDesignSchema = Schema.obj(
+        properties = mapOf(
+            "fabricId" to Schema.enumeration(
+                values = BlouseCustomizerCatalog.fabrics.map { it.id },
+                description = "Exact ID of the recommended blouse base fabric"
+            ),
+            "colorId" to Schema.enumeration(
+                values = BlouseCustomizerCatalog.colorSwatches.map { it.id },
+                description = "Exact ID of the blouse dye color swatch"
+            ),
+            "embroideryId" to Schema.enumeration(
+                values = BlouseCustomizerCatalog.embroideryOptions.map { it.id },
+                description = "Exact ID of the regional embroidery craft style"
+            ),
+            "borderId" to Schema.enumeration(
+                values = BlouseCustomizerCatalog.borderOptions.map { it.id },
+                description = "Exact ID of the handloom border trim option"
+            ),
+            "cutId" to Schema.enumeration(
+                values = BlouseCutStyle.entries.map { it.id },
+                description = "Exact ID of the blouse neckline and sleeve silhouette cut"
+            ),
+            "designTitle" to Schema.string(
+                description = "Poetic luxury Indian atelier title for this blouse pairing (3-6 words)"
+            ),
+            "craftRationale" to Schema.string(
+                description = "2 concise sentences explaining why this fabric, dye shade, handloom border, and embroidery harmonize with the regional saree weave and climate."
+            ),
+            "borderPlacementTip" to Schema.string(
+                description = "Tailor-grade tip on placing the handloom border along sleeves, neckline, or back yoke."
+            ),
+            "stylingNotes" to Schema.string(
+                description = "Pairing advice for saree pleats, jewelry finish, and drape balance."
+            ),
+            "tailoringCareTip" to Schema.string(
+                description = "Garment care or lining recommendation (e.g. mulmul cotton lining for raw silk breathability)."
+            ),
+            "harmonyConfidence" to Schema.double(
+                description = "Compatibility confidence score between 0.70 and 0.99"
+            )
+        )
+    )
+
+    private fun blouseConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = blouseDesignSchema
+        maxOutputTokens = 4096
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private fun buildBlouseSystemInstruction(): Content = content {
+        text(
+            """
+            You are Zari's Master Heritage Tailor and Textile Historian specializing in Indian regional handloom sarees and bespoke blouse couture.
+            Match the regional saree weave with an authentic blouse fabric, contrasting or tonal dye shade, regional embroidery craft, handloom border option, and sleeve/neckline cut.
+            Respect Indian climate comfort (suggest breathable cotton-silk/mulmul lining in humid cities), textile weight harmony (avoid overly heavy brocade on sheer muslin unless contrasting intentionally), and authentic regional lineage (e.g. Kasuti or Khun with Paithani/Ilkal, Kantha or Kalka with Bengali Garad/Jamdani, Aari/Temple Gopuram with Kanjeevaram, Zardozi/Meenakari with Banarasi, Gota Patti with Patola).
+            Select ONLY exact IDs from the provided schema enumerations.
+            """.trimIndent()
+        )
+    }
+
+    private val primaryBlouseModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            systemInstruction = buildBlouseSystemInstruction(),
+            generationConfig = blouseConfig(ThinkingLevel.LOW)
+        )
+    }
+
+    private val fallbackBlouseModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            systemInstruction = buildBlouseSystemInstruction(),
+            generationConfig = blouseConfig(ThinkingLevel.MINIMAL)
         )
     }
 
@@ -307,7 +440,7 @@ open class StyleSaathiAiService {
             buffer.toString()
         }
         if (fullText.isBlank()) {
-            throw IllegalStateException("AI Saathi returned an empty response.")
+            throw IllegalStateException("Zari AI returned an empty response.")
         }
         emit(StreamChunk.Completed(fullText))
     }
@@ -357,6 +490,103 @@ open class StyleSaathiAiService {
             seasons = seasons,
             careInstructions = json.optString("careInstructions", "Gentle wash recommended"),
             confidence = json.optDouble("confidence", 0.5).coerceIn(0.0, 1.0)
+        )
+    }
+
+    open suspend fun generateBlouseCustomization(
+        weave: RegionalSareeWeave,
+        occasion: String,
+        climateCity: String,
+        userRequest: String,
+        ownedSareeName: String? = null
+    ): BlouseAiDesignRecommendation {
+        val fabricCatalogText = BlouseCustomizerCatalog.fabrics.joinToString("\n") {
+            "- ${it.id}: ${it.name} (${it.weaveOrigin}; ${it.breathabilityNote}; ₹${it.baseCostInr})"
+        }
+        val colorCatalogText = BlouseCustomizerCatalog.colorSwatches.joinToString("; ") {
+            "${it.id}=${it.name} (${it.toneLabel})"
+        }
+        val embroideryCatalogText = BlouseCustomizerCatalog.embroideryOptions.joinToString("\n") {
+            "- ${it.id}: ${it.name} (${it.craftRegion}; ${it.motifSummary})"
+        }
+        val borderCatalogText = BlouseCustomizerCatalog.borderOptions.joinToString("\n") {
+            "- ${it.id}: ${it.name} (${it.loomCluster}; ${it.borderDetail})"
+        }
+        val cutCatalogText = BlouseCutStyle.entries.joinToString("; ") {
+            "${it.id}=${it.label} (${it.sleeveLabel})"
+        }
+
+        val prompt = """
+            Target Regional Saree Weave: ${weave.name} (${weave.region}, ${weave.stateCluster})
+            Weave Craft Profile: ${weave.weaveCraftSummary}
+            ${ownedSareeName?.let { "User's Owned Saree in Wardrobe: $it" } ?: ""}
+            Occasion Focus: $occasion
+            Wearer City / Climate: ${climateCity.ifBlank { "Bengaluru" }}
+            User Custom Direction: ${userRequest.ifBlank { "Recommend the most harmonious heritage couture pairing." }}
+
+            Available Blouse Base Fabrics:
+            $fabricCatalogText
+
+            Available Color Swatches:
+            $colorCatalogText
+
+            Available Embroidery Crafts:
+            $embroideryCatalogText
+
+            Available Handloom Borders:
+            $borderCatalogText
+
+            Available Silhouette Cuts:
+            $cutCatalogText
+        """.trimIndent()
+
+        val jsonText = runWithFallback(primaryBlouseModel, fallbackBlouseModel) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString()
+        }
+
+        if (jsonText.isBlank()) {
+            throw IllegalStateException("Blouse AI customization returned an empty response.")
+        }
+
+        val json = JSONObject(jsonText)
+        val defaultSelection = BlouseCustomizerCatalog.defaultSelectionForWeave(weave.id)
+        val validFabrics = BlouseCustomizerCatalog.fabrics.map { it.id }.toSet()
+        val validColors = BlouseCustomizerCatalog.colorSwatches.map { it.id }.toSet()
+        val validEmbroidery = BlouseCustomizerCatalog.embroideryOptions.map { it.id }.toSet()
+        val validBorders = BlouseCustomizerCatalog.borderOptions.map { it.id }.toSet()
+        val validCuts = BlouseCutStyle.entries.map { it.id }.toSet()
+
+        val fabricId = json.optString("fabricId").takeIf { it in validFabrics } ?: defaultSelection.fabric.id
+        val colorId = json.optString("colorId").takeIf { it in validColors } ?: defaultSelection.color.id
+        val embroideryId = json.optString("embroideryId").takeIf { it in validEmbroidery } ?: defaultSelection.embroidery.id
+        val borderId = json.optString("borderId").takeIf { it in validBorders } ?: defaultSelection.border.id
+        val cutId = json.optString("cutId").takeIf { it in validCuts } ?: defaultSelection.cut.id
+
+        return BlouseAiDesignRecommendation(
+            weaveId = weave.id,
+            fabricId = fabricId,
+            colorId = colorId,
+            embroideryId = embroideryId,
+            borderId = borderId,
+            cutId = cutId,
+            designTitle = json.optString("designTitle").ifBlank { "${weave.name} Atelier Edit" },
+            craftRationale = json.optString("craftRationale").ifBlank {
+                "Harmonizes with ${weave.name} craftsmanship using breathable handloom structure and balanced border weight."
+            },
+            borderPlacementTip = json.optString("borderPlacementTip").ifBlank {
+                "Align the handloom border 1 inch above the elbow cuff edge and mirror a slim piping along the back keyhole."
+            },
+            stylingNotes = json.optString("stylingNotes").ifBlank {
+                "Let the saree pallu fall cleanly to frame the sleeve embroidery without obscuring the neckline."
+            },
+            tailoringCareTip = json.optString("tailoringCareTip").ifBlank {
+                "Line with 100% pre-washed cotton mulmul for breathable structure and dry clean after festive wear."
+            },
+            harmonyConfidence = json.optDouble("harmonyConfidence", 0.92).coerceIn(0.65, 0.99)
         )
     }
 

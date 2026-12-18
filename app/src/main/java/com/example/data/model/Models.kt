@@ -7,25 +7,25 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
 
 enum class GarmentCategory(val label: String) {
+    ETHNIC("Ethnic"),
+    SETS("Dresses & Sets"),
     TOPS("Tops"),
     BOTTOMS("Bottoms"),
-    ETHNIC("Ethnic"),
     OUTERWEAR("Outerwear"),
     FOOTWEAR("Footwear"),
-    ACCESSORIES("Accessories"),
-    SETS("Dresses & Sets");
+    ACCESSORIES("Accessories");
 
     companion object {
         fun fromLabel(raw: String?): GarmentCategory =
             entries.firstOrNull { it.label.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true) }
-                ?: TOPS
+                ?: ETHNIC
     }
 }
 
 enum class WearStyleCategory(val label: String) {
     ETHNIC("Ethnic"),
-    WESTERN("Western"),
-    FUSION("Fusion");
+    FUSION("Fusion"),
+    WESTERN("Western");
 
     companion object {
         private val fusionKeywords = listOf(
@@ -110,7 +110,7 @@ data class UserProfile(
     fun toCreateMap(uid: String): Map<String, Any> {
         val raw = mutableMapOf<String, Any?>(
             "userId" to uid,
-            "preferredName" to preferredName.trim().ifBlank { "StyleSaathi Member" }.take(60),
+            "preferredName" to preferredName.trim().ifBlank { "Zari Member" }.take(60),
             "presentationPreference" to presentationPreference.take(40),
             "aesthetics" to aesthetics.take(10),
             "categories" to categories.take(15),
@@ -134,7 +134,7 @@ data class UserProfile(
 
     fun toUpdateMap(): Map<String, Any> {
         val raw = mutableMapOf<String, Any?>(
-            "preferredName" to preferredName.trim().ifBlank { "StyleSaathi Member" }.take(60),
+            "preferredName" to preferredName.trim().ifBlank { "Zari Member" }.take(60),
             "presentationPreference" to presentationPreference.take(40),
             "aesthetics" to aesthetics.take(10),
             "categories" to categories.take(15),
@@ -377,7 +377,7 @@ data class WishlistEntry(
             "userId" to uid,
             "productId" to productId.trim().ifBlank { "unknown_product" }.take(80),
             "productName" to productName.trim().ifBlank { "Catalog Piece" }.take(120),
-            "brand" to brand.trim().ifBlank { "StyleSaathi" }.take(60),
+            "brand" to brand.trim().ifBlank { "Zari" }.take(60),
             "variantLabel" to variantLabel.trim().take(80),
             "targetPriceInr" to targetPriceInr.coerceIn(0L, 10_000_000L),
             "currentBestPriceInr" to currentBestPriceInr.coerceIn(0L, 10_000_000L),

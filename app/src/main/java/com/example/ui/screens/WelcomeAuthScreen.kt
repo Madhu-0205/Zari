@@ -60,7 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.repository.onGoogleSignInClicked
-import com.example.ui.components.StyleSaathiWordmark
+import com.example.ui.components.ZariOrnamentalDivider
+import com.example.ui.components.ZariWordmark
 import com.example.ui.theme.EditorialEyebrowStyle
 import com.example.ui.theme.LocalAtelierTokens
 
@@ -112,18 +113,19 @@ fun WelcomeAuthScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        StyleSaathiWordmark(modifier = Modifier.weight(1f))
+                        ZariWordmark(modifier = Modifier.weight(1f))
                         Surface(
-                            color = tokens.vermilionCampaign,
-                            shape = RoundedCornerShape(4.dp)
+                            color = tokens.zariGoldContainer,
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(0.75.dp, tokens.goldHairlineBorder)
                         ) {
                             Text(
-                                text = "EDITION 4.0",
+                                text = "ATELIER IV",
                                 style = EditorialEyebrowStyle,
-                                color = Color.White,
+                                color = tokens.onZariGoldContainer,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
                     }
@@ -138,16 +140,21 @@ fun WelcomeAuthScreen(
                             isWide -> 340.dp
                             else -> 310.dp
                         }
+                        val heroShape = if (isWide) MaterialTheme.shapes.large else RoundedCornerShape(0.dp)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = if (isWide) 22.dp else 0.dp)
                                 .height(heroHeight)
-                                .clip(if (isWide) MaterialTheme.shapes.large else RoundedCornerShape(0.dp))
+                                .clip(heroShape)
+                                .then(
+                                    if (isWide) Modifier.border(0.75.dp, tokens.goldHairlineBorder, heroShape)
+                                    else Modifier
+                                )
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.img_welcome_editorial),
-                                contentDescription = "Editorial contemporary Indian tailoring lookbook",
+                                contentDescription = "Zari couture editorial tailoring lookbook",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -175,18 +182,18 @@ fun WelcomeAuthScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .width(20.dp)
+                                            .width(24.dp)
                                             .height(2.dp)
-                                            .background(tokens.vermilionCampaign)
+                                            .background(tokens.zariGoldShimmer)
                                     )
                                     Text(
-                                        text = "CONTEMPORARY EDITORIAL WARDROBE",
+                                        text = "HAUTE COUTURE ARCHIVE",
                                         style = EditorialEyebrowStyle,
-                                        color = Color(0xFFF8F7F5)
+                                        color = tokens.zariGoldShimmer
                                     )
                                 }
                                 Text(
-                                    text = "Dress with clarity, culture, and edge.",
+                                    text = "Dress with silhouette, craft, and grace.",
                                     style = MaterialTheme.typography.displayLarge,
                                     color = Color(0xFFF8F7F5)
                                 )
@@ -202,16 +209,16 @@ fun WelcomeAuthScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "YOUR ARCHIVE · OUR STYLIST",
+                            text = "YOUR ARCHIVE · ZARI ATELIER",
                             style = EditorialEyebrowStyle,
-                            color = tokens.cobaltAccent
+                            color = tokens.zariGold
                         )
                         Text(
-                            text = "Curated daily looks, AI Saathi styling, Indo-Western silhouette studio, and wardrobe-first shopping intelligence.",
+                            text = "Curated daily looks, Zari AI styling, Indo-Western silhouette studio, and wardrobe-first luxury intelligence.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        HorizontalDivider(thickness = 0.75.dp, color = tokens.hairlineBorder)
+                        ZariOrnamentalDivider(modifier = Modifier.padding(top = 2.dp))
                     }
                 }
 

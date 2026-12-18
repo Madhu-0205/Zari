@@ -1,6 +1,6 @@
 {
-  "name": "StyleSaathi",
-  "description": "India-first personal fashion companion with digital wardrobe, AI stylist, Style Studio, planner, and smart marketplace.",
+  "name": "Zari",
+  "description": "Zari — luxury India-first personal fashion atelier with digital wardrobe, Zari AI stylist, Style Studio, planner, and curated smart marketplace.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

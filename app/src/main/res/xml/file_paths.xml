@@ -2,5 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="garment_captures" path="captures/" />
     <cache-path name="data_exports" path="exports/" />
+    <cache-path name="lookbook_shares" path="lookbook/" />
     <files-path name="wardrobe_images" path="wardrobe/" />
 </paths>

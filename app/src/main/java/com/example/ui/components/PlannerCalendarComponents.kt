@@ -53,6 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.FestiveCalendarEvent
+import com.example.data.model.FestiveEventCategory
 import com.example.data.model.Garment
 import com.example.data.model.PlannerEntry
 import com.example.data.model.SavedOutfit
@@ -77,13 +79,15 @@ fun PlannerEntry.matchesOccasionFilter(filter: PlannerOccasionFilter): Boolean {
     return when (filter) {
         PlannerOccasionFilter.ALL -> true
         PlannerOccasionFilter.FESTIVAL -> listOf(
-            "festiv", "diwali", "puja", "pooja", "holi", "navratri", "garba", "eid", "onam", "pongal", "durg", "ethnic"
+            "festiv", "diwali", "puja", "pooja", "holi", "navratri", "garba", "eid", "onam",
+            "pongal", "makar", "sankranti", "vasant", "lohri", "baisakhi", "ganesh", "karva",
+            "durg", "ethnic"
         ).any { haystack.contains(it) }
         PlannerOccasionFilter.WORK -> listOf(
             "work", "office", "interview", "meeting", "client", "board", "conference", "gallery", "presentation", "formal", "travel"
         ).any { haystack.contains(it) }
         PlannerOccasionFilter.WEDDING -> listOf(
-            "wed", "sangeet", "haldi", "mehendi", "baraat", "reception", "cocktail", "engagement", "bride", "groom"
+            "wed", "sangeet", "haldi", "mehendi", "baraat", "phera", "reception", "cocktail", "engagement", "bride", "groom"
         ).any { haystack.contains(it) }
     }
 }
@@ -108,7 +112,8 @@ fun MonthlyOutfitCalendarCard(
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onJumpToToday: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    festiveEventsByDate: Map<String, List<FestiveCalendarEvent>> = emptyMap()
 ) {
     val tokens = LocalAtelierTokens.current
     val monthTitle = remember(year, monthZeroBased) {
@@ -225,10 +230,19 @@ fun MonthlyOutfitCalendarCard(
                     val isToday = cell.dateKey == todayDateKey
                     val dayEntries = entriesByDate[cell.dateKey].orEmpty()
                     val filteredEntries = dayEntries.filter { it.matchesOccasionFilter(occasionFilter) }
+                    val dayFestiveEvents = festiveEventsByDate[cell.dateKey].orEmpty().filter { ev ->
+                        when (occasionFilter) {
+                            PlannerOccasionFilter.ALL -> true
+                            PlannerOccasionFilter.FESTIVAL -> ev.category == FestiveEventCategory.CULTURAL_FESTIVAL
+                            PlannerOccasionFilter.WEDDING -> ev.category == FestiveEventCategory.WEDDING_FUNCTION
+                            PlannerOccasionFilter.WORK -> false
+                        }
+                    }
 
                     val containerColor = when {
                         isSelected -> MaterialTheme.colorScheme.primary
                         isToday -> MaterialTheme.colorScheme.primaryContainer
+                        dayFestiveEvents.isNotEmpty() && cell.isCurrentMonth -> tokens.zariGoldContainer.copy(alpha = 0.28f)
                         else -> Color.Transparent
                     }
                     val textColor = when {
@@ -241,6 +255,7 @@ fun MonthlyOutfitCalendarCard(
                         isSelected -> MaterialTheme.colorScheme.primary
                         filteredEntries.isNotEmpty() && occasionFilter != PlannerOccasionFilter.ALL ->
                             tokens.vermilionCampaign.copy(alpha = 0.65f)
+                        dayFestiveEvents.isNotEmpty() -> tokens.goldHairlineBorder
                         isToday -> tokens.cobaltAccent.copy(alpha = 0.55f)
                         else -> Color.Transparent
                     }
@@ -270,13 +285,17 @@ fun MonthlyOutfitCalendarCard(
                             Text(
                                 text = cell.dayNumber.toString(),
                                 style = MaterialTheme.typography.labelLarge.merge(TabularNumericStyle).copy(
-                                    fontWeight = if (isSelected || isToday || dayEntries.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal
+                                    fontWeight = if (isSelected || isToday || dayEntries.isNotEmpty() || dayFestiveEvents.isNotEmpty()) {
+                                        FontWeight.SemiBold
+                                    } else {
+                                        FontWeight.Normal
+                                    }
                                 ),
                                 color = textColor
                             )
-                            if (filteredEntries.isNotEmpty()) {
+                            if (filteredEntries.isNotEmpty() || dayFestiveEvents.isNotEmpty()) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    filteredEntries.take(3).forEach { entry ->
+                                    filteredEntries.take(2).forEach { entry ->
                                         val isCelebration = entry.matchesOccasionFilter(PlannerOccasionFilter.WEDDING) ||
                                             entry.matchesOccasionFilter(PlannerOccasionFilter.FESTIVAL)
                                         val dotColor = when {
@@ -292,6 +311,14 @@ fun MonthlyOutfitCalendarCard(
                                                 .background(dotColor)
                                         )
                                     }
+                                    if (dayFestiveEvents.isNotEmpty()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isSelected) MaterialTheme.colorScheme.onPrimary else tokens.zariGold)
+                                        )
+                                    }
                                 }
                             } else {
                                 Spacer(Modifier.height(5.dp))
@@ -305,11 +332,12 @@ fun MonthlyOutfitCalendarCard(
         HorizontalDivider(thickness = 0.75.dp, color = tokens.hairlineBorder)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CalendarLegendDot(color = tokens.vermilionCampaign, label = "Festival / Wedding")
-            CalendarLegendDot(color = tokens.cobaltAccent, label = "Work / Daily")
+            CalendarLegendDot(color = tokens.vermilionCampaign, label = "Scheduled Event")
+            CalendarLegendDot(color = tokens.zariGold, label = "Wedding / Festival")
+            CalendarLegendDot(color = tokens.cobaltAccent, label = "Work")
             CalendarLegendDot(color = MaterialTheme.colorScheme.onSurfaceVariant, label = "Worn")
         }
     }

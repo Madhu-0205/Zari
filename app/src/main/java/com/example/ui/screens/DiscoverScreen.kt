@@ -29,8 +29,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,14 +66,18 @@ import com.example.R
 import com.example.data.model.CatalogData
 import com.example.data.model.CatalogSort
 import com.example.data.model.MarketplaceCategory
+import com.example.data.model.TraditionRegionGroup
+import com.example.domain.InspiredOutfitWardrobeMatch
 import com.example.ui.MainViewModel
 import com.example.ui.UiState
+import com.example.ui.components.EditorialBannerCard
 import com.example.ui.components.EditorialBottomSheet
 import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.EditorialHero
 import com.example.ui.components.EditorialSearchField
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialSelectableChip
+import com.example.ui.components.EditorialTagPill
 import com.example.ui.components.FashionCollectionTile
 import com.example.ui.components.ProductEditorialCard
 import com.example.ui.components.ProductGridTile
@@ -77,7 +86,7 @@ import com.example.ui.theme.EditorialEyebrowStyle
 import com.example.ui.theme.LocalAtelierTokens
 import com.example.ui.theme.TabularNumericStyle
 
-private val aestheticsFilterList = listOf("Quiet Luxury", "Indo-Western", "Minimalist", "Streetwear", "Heritage Ethnic")
+private val aestheticsFilterList = listOf("Heritage Ethnic", "Indo-Western", "Quiet Luxury", "Minimalist", "Streetwear")
 private val commonSizeChips = listOf("S", "M", "L", "UK 9", "38", "40", "Free")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -85,13 +94,17 @@ private val commonSizeChips = listOf("S", "M", "L", "UK 9", "38", "40", "Free")
 fun DiscoverScreen(
     viewModel: MainViewModel,
     onOpenProduct: (String) -> Unit,
-    onOpenWishlist: () -> Unit
+    onOpenWishlist: () -> Unit,
+    onOpenLookbook: (String?) -> Unit = {},
+    onOpenStyleStudio: () -> Unit = {}
 ) {
     val tokens = LocalAtelierTokens.current
     val filter by viewModel.discoverFilter.collectAsStateWithLifecycle()
     val smartCatalog by viewModel.smartCatalogAnalyses.collectAsStateWithLifecycle()
+    val inspiredOutfits by viewModel.inspiredTraditionOutfits.collectAsStateWithLifecycle()
     val recentIds by viewModel.recentlyViewedProductIds.collectAsStateWithLifecycle()
     val wishlistUi by viewModel.wishlistState.collectAsStateWithLifecycle()
+    val banner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val wishlistCount = (wishlistUi as? UiState.Success)?.data?.size ?: 0
 
     var showFiltersSheet by remember { mutableStateOf(false) }
@@ -106,7 +119,8 @@ fun DiscoverScreen(
         if (filter.sustainableOnly) "sust" else null,
         if (filter.directToConsumerOnly) "d2c" else null,
         if (filter.trendingOnly) "trend" else null,
-        if (filter.category != MarketplaceCategory.ALL) "cat" else null
+        if (filter.category != MarketplaceCategory.ALL) "cat" else null,
+        if (filter.traditionGroup != TraditionRegionGroup.ALL) "trad" else null
     ).size
 
     BoxWithConstraints(
@@ -131,6 +145,12 @@ fun DiscoverScreen(
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (banner != null) {
+                item(key = "discover_banner") {
+                    EditorialBannerCard(message = banner.orEmpty(), onDismiss = viewModel::clearBanner)
+                }
+            }
+
             // Top Controls: Title + Wishlist + Search + Filters + Category Navigation
             item(key = "discover_top_controls") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -141,9 +161,9 @@ fun DiscoverScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "SMART BUY",
+                                text = "ZARI BOUTIQUE · SMART BUY",
                                 style = EditorialEyebrowStyle,
-                                color = tokens.vermilionCampaign
+                                color = tokens.zariGold
                             )
                             Text(
                                 text = "Discover",
@@ -188,7 +208,7 @@ fun DiscoverScreen(
                             onValueChange = { q ->
                                 viewModel.updateDiscoverFilter { it.copy(query = q) }
                             },
-                            placeholder = "Search kurtas, sneakers, watches...",
+                            placeholder = "Search Banarasi, Punjabi, Kanjeevaram, kurta, sneakers...",
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("discover_search_input")
@@ -210,6 +230,13 @@ fun DiscoverScreen(
 
                     if (activeFilterCount > 0) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (filter.traditionGroup != TraditionRegionGroup.ALL) {
+                                item("active_tradition") {
+                                    ActiveRemovablePill(filter.traditionGroup.label) {
+                                        viewModel.updateDiscoverFilter { it.copy(traditionGroup = TraditionRegionGroup.ALL) }
+                                    }
+                                }
+                            }
                             filter.collectionId?.let { colId ->
                                 val colTitle = CatalogData.collections.firstOrNull { it.id == colId }?.tag ?: "Curated Edit"
                                 item("active_collection") {
@@ -343,17 +370,149 @@ fun DiscoverScreen(
                 }
             }
 
-            // Single Compact Editorial Campaign Banner
+            // Single Compact Editorial Campaign Banner + Monograph Link
             item(key = "discover_campaign_banner") {
-                EditorialHero(
-                    imageRes = R.drawable.img_hero_ethnic,
-                    eyebrow = "WARDROBE COMPATIBILITY EDIT",
-                    campaignTag = "SEASONAL DROP",
-                    headline = "Tailored for Your Archive",
-                    subtitle = "Ranked by outfits unlocked across your existing pieces.",
-                    height = 148.dp,
-                    cornerRadius = 14.dp
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EditorialHero(
+                        imageRes = R.drawable.img_zari_atelier,
+                        eyebrow = "ZARI ARCHIVE COMPATIBILITY",
+                        campaignTag = "ATELIER EDIT",
+                        headline = "Tailored for Your Archive",
+                        subtitle = "Ranked by outfits unlocked across your existing pieces.",
+                        height = 156.dp,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onOpenLookbook(null) }
+                    )
+                    Surface(
+                        onClick = { onOpenLookbook(null) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(0.75.dp, tokens.goldHairlineBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("discover_open_lookbook_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoStories,
+                                    contentDescription = null,
+                                    tint = tokens.zariGold,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "View Artisan Lookbook Monograph (5 Spreads)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                contentDescription = "Open Lookbook Gallery",
+                                tint = tokens.zariGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Indian-First Tradition & Community Outfits — Search & Copy Any Look
+            item(key = "discover_tradition_outfits_section") {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.testTag("discover_tradition_outfits_section")
+                ) {
+                    EditorialSectionHeader(
+                        eyebrow = "INDIAN TRADITIONS FIRST · COPY ANY LOOK",
+                        title = "Regional & Styled Outfits (${inspiredOutfits.size})",
+                        useCampaignAccent = false
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.testTag("discover_tradition_chips_row")
+                    ) {
+                        items(TraditionRegionGroup.entries, key = { it.name }) { region ->
+                            EditorialSelectableChip(
+                                label = region.label,
+                                selected = filter.traditionGroup == region,
+                                onClick = {
+                                    viewModel.updateDiscoverFilter { it.copy(traditionGroup = region) }
+                                },
+                                modifier = Modifier.testTag("discover_tradition_chip_${region.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    if (inspiredOutfits.isEmpty()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(0.75.dp, tokens.hairlineBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "No regional or community looks match \"${filter.query}\".",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        viewModel.updateDiscoverFilter {
+                                            it.copy(query = "", traditionGroup = TraditionRegionGroup.ALL)
+                                        }
+                                    },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text("Show All")
+                                }
+                            }
+                        }
+                    } else {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.testTag("discover_tradition_outfits_row")
+                        ) {
+                            items(inspiredOutfits, key = { it.outfit.id }) { match ->
+                                InspiredTraditionOutfitCard(
+                                    match = match,
+                                    onCopyLook = {
+                                        if (filter.query.isNotBlank()) {
+                                            viewModel.recordDiscoverSearch(filter.query)
+                                        }
+                                        viewModel.copyInspiredOutfitToLookbook(match)
+                                    },
+                                    onRemixInStudio = {
+                                        viewModel.copyInspiredOutfitToStudio(match)
+                                        onOpenStyleStudio()
+                                    },
+                                    modifier = Modifier.testTag("discover_tradition_card_${match.outfit.id}")
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Compact Results Bar with Subtle Honest Demo Catalog & Affiliate Disclosure
@@ -446,7 +605,9 @@ fun DiscoverScreen(
                 ) {
                     EditorialSectionHeader(
                         eyebrow = "CURATED SPOTLIGHTS",
-                        title = "Artisan & Trending Edits"
+                        title = "Artisan & Trending Edits",
+                        actionLabel = "Lookbook",
+                        onActionClick = { onOpenLookbook(null) }
                     )
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -557,11 +718,13 @@ fun DiscoverScreen(
                                 CatalogSort.SMART_MATCH -> "Smart Match"
                                 CatalogSort.PRICE_LOW_HIGH -> "Price Low–High"
                                 CatalogSort.PRICE_HIGH_LOW -> "Price High–Low"
+                                CatalogSort.ECO_RATING_HIGH_LOW -> "Eco Rating"
                             }
                             EditorialSelectableChip(
                                 label = label,
                                 selected = filter.sort == sort,
-                                onClick = { viewModel.updateDiscoverFilter { it.copy(sort = sort) } }
+                                onClick = { viewModel.updateDiscoverFilter { it.copy(sort = sort) } },
+                                modifier = Modifier.testTag("discover_sort_${sort.name.lowercase()}")
                             )
                         }
                     }
@@ -744,3 +907,169 @@ private fun ActiveRemovablePill(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InspiredTraditionOutfitCard(
+    match: InspiredOutfitWardrobeMatch,
+    onCopyLook: () -> Unit,
+    onRemixInStudio: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalAtelierTokens.current
+    val outfit = match.outfit
+    val ownedCount = match.matchedGarmentsByRole.size
+    val totalPieces = outfit.pieces.size
+
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.75.dp, tokens.goldHairlineBorder),
+        modifier = modifier.width(292.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = outfit.imageRes),
+                    contentDescription = outfit.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    EditorialTagPill(
+                        text = outfit.traditionTag,
+                        containerColor = tokens.zariGoldContainer,
+                        contentColor = tokens.onZariGoldContainer
+                    )
+                    EditorialTagPill(
+                        text = outfit.wearStyle.label.uppercase(),
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "${outfit.regionGroup.label} · ${outfit.occasion}".uppercase(),
+                        style = EditorialEyebrowStyle,
+                        color = tokens.zariGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = outfit.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = outfit.creatorAttribution,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Text(
+                    text = outfit.vibeSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                // Owned vs Missing Piece Status Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.small)
+                        .border(0.75.dp, tokens.hairlineBorder, MaterialTheme.shapes.small)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = if (match.missingPieces.isEmpty()) tokens.cobaltAccent else tokens.zariGold
+                    )
+                    Text(
+                        text = if (match.missingPieces.isEmpty()) {
+                            "All $totalPieces categories ready in your closet"
+                        } else {
+                            "$ownedCount/$totalPieces in closet · Missing: ${match.missingPieces.take(2).joinToString { it.category.label }}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    outfit.pieces.take(4).forEach { piece ->
+                        val isOwned = piece.roleLabel in match.matchedGarmentsByRole
+                        EditorialTagPill(
+                            text = "${if (isOwned) "✓" else "+"} ${piece.roleLabel}",
+                            containerColor = if (isOwned) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = if (isOwned) tokens.cobaltAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onCopyLook,
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .height(48.dp)
+                            .testTag("discover_copy_look_${outfit.id}"),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Copy Look", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onRemixInStudio,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.cobaltAccent),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("discover_remix_look_${outfit.id}"),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Icon(Icons.Outlined.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Studio", maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+

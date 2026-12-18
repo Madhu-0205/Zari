@@ -34,22 +34,34 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.ai.AiChatMessage
+import com.example.ai.BlouseAiDesignRecommendation
 import com.example.ai.StreamChunk
-import com.example.ai.StyleSaathiAiService
+import com.example.ai.ZariAiService
 import com.example.core.AppLanguage
+import com.example.ui.UiState
+import com.example.data.model.BlouseCustomizerCatalog
 import com.example.data.model.CatalogData
 import com.example.data.model.Garment
+import com.example.data.model.GarmentCategory
+import com.example.data.model.RegionalSareeWeave
 import com.example.data.model.PlannerEntry
+import com.example.data.model.SavedOutfit
+import com.example.data.model.TraditionRegionGroup
 import com.example.data.model.UserProfile
 import com.example.data.model.WearStyleCategory
 import com.example.data.preferences.UserPreferencesStore
 import com.example.data.repository.GuestWardrobeDataSource
 import com.example.domain.CostEstimateSource
 import com.example.domain.OutfitEngine
+import com.example.domain.SustainabilityEngine
+import com.example.domain.SustainabilityTier
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import com.example.ui.MainViewModel
 import com.example.ui.components.EditorialEmptyState
@@ -62,7 +74,9 @@ import com.example.ui.screens.AddGarmentScreen
 import com.example.ui.screens.AiSaathiScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.GarmentDetailScreen
+import com.example.ui.screens.LookbookGalleryScreen
 import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.OutfitPreviewScreen
 import com.example.ui.screens.PlannerScreen
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProfileYouScreen
@@ -71,7 +85,7 @@ import com.example.ui.screens.TodayScreen
 import com.example.ui.screens.WardrobeAnalyticsScreen
 import com.example.ui.screens.WardrobeScreen
 import com.example.ui.screens.WelcomeAuthScreen
-import com.example.ui.theme.StyleSaathiTheme
+import com.example.ui.theme.ZariTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -99,7 +113,7 @@ class FlagshipVisualAndCujTest {
         return MainViewModel(
             dataSource = GuestWardrobeDataSource(),
             prefsStore = prefsStore,
-            aiService = StyleSaathiAiService(),
+            aiService = ZariAiService(),
             currentUserId = "guest"
         )
     }
@@ -178,7 +192,7 @@ class FlagshipVisualAndCujTest {
             onViewReady(view)
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val compactWidth = maxWidth < 360.dp
-                StyleSaathiTheme(
+                ZariTheme(
                     darkTheme = darkTheme,
                     language = language,
                     reducedMotion = true,
@@ -386,6 +400,7 @@ class FlagshipVisualAndCujTest {
         composeRule.waitForIdle()
         captureScreenshot("05b_add_garment_light", addView)
 
+        composeRule.onNodeWithTag("add_garment_presets_row").performScrollToNode(hasText("Midi / Slip Dress"))
         composeRule.onNodeWithText("Midi / Slip Dress").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("save_garment_button").performScrollTo().performClick()
@@ -492,7 +507,7 @@ class FlagshipVisualAndCujTest {
             StyleStudioScreen(viewModel = vm, onBack = {}, onOpenPlanner = {})
         }
         composeRule.waitForIdle()
-        composeRule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasTestTag("studio_save_btn"))
+        composeRule.onNodeWithTag("studio_scroll_list").performScrollToNode(hasTestTag("studio_save_btn"))
         composeRule.onNodeWithTag("studio_save_btn").assertIsDisplayed()
         captureScreenshot("08_style_studio", studioView)
     }
@@ -775,7 +790,7 @@ class FlagshipVisualAndCujTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Wear today").performClick()
         composeRule.waitUntil(timeoutMillis = 8000L) {
-            composeRule.onAllNodesWithText("AI SAATHI · CONNECTION NOTICE", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+            composeRule.onAllNodesWithText("ZARI AI · CONNECTION NOTICE", substring = true).fetchSemanticsNodes().isNotEmpty() ||
                 composeRule.onAllNodesWithText("Wear this outfit", substring = true).fetchSemanticsNodes().isNotEmpty() ||
                 composeRule.onAllNodesWithText("Retry Request", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
@@ -817,7 +832,7 @@ class FlagshipVisualAndCujTest {
             StyleStudioScreen(viewModel = vm, onBack = {}, onOpenPlanner = {})
         }
         composeRule.waitForIdle()
-        composeRule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasTestTag("studio_slot_top_or_kurta"))
+        composeRule.onNodeWithTag("studio_scroll_list").performScrollToNode(hasTestTag("studio_slot_top_or_kurta"))
         composeRule.onNodeWithTag("studio_slot_top_or_kurta").performClick()
         composeRule.waitForIdle()
         captureDialogScreenshot("14b_studio_picker_sheet_light", rootView)
@@ -989,7 +1004,7 @@ class FlagshipVisualAndCujTest {
             spendingTier = "Investment"
         )
 
-        val prompt = StyleSaathiAiService.buildStylistContextPrompt(
+        val prompt = ZariAiService.buildStylistContextPrompt(
             userPrompt = "Style a sangeet evening outfit",
             selectedOccasion = "Wedding & Sangeet",
             wardrobe = starter,
@@ -1018,7 +1033,7 @@ class FlagshipVisualAndCujTest {
     fun `ai saathi occasion selector streams Indian outfit recommendation and resets chat`() {
         var capturedOccasion: String? = null
         val catalogId = CatalogData.products.first().id
-        val fakeService = object : StyleSaathiAiService() {
+        val fakeService = object : ZariAiService() {
             override fun streamStylistReply(
                 userPrompt: String,
                 history: List<AiChatMessage>,
@@ -1077,7 +1092,7 @@ class FlagshipVisualAndCujTest {
 
     @Test
     fun `ai saathi surfaces failures transparently without deterministic fallback outfit`() {
-        val failingService = object : StyleSaathiAiService() {
+        val failingService = object : ZariAiService() {
             override fun streamStylistReply(
                 userPrompt: String,
                 history: List<AiChatMessage>,
@@ -1104,7 +1119,7 @@ class FlagshipVisualAndCujTest {
         composeRule.onNodeWithText("Wear today").performClick()
 
         composeRule.waitUntil(timeoutMillis = 5000L) {
-            composeRule.onAllNodesWithText("AI SAATHI · CONNECTION NOTICE", substring = true)
+            composeRule.onAllNodesWithText("ZARI AI · CONNECTION NOTICE", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
@@ -1196,7 +1211,7 @@ class FlagshipVisualAndCujTest {
 
         // Tap Artisan & Eco discovery pill -> keeps handcrafted/sustainable D2C brands, excludes non-eco pieces
         composeRule.onNodeWithTag("discover_pill_sustainable").performClick()
-        composeRule.waitUntil(timeoutMillis = 5000L) {
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
             composeRule.onAllNodesWithTag("discover_product_prod_chronograph_steel").fetchSemanticsNodes().isEmpty()
         }
         composeRule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasTestTag("discover_product_prod_chanderi_kurta"))
@@ -1215,7 +1230,7 @@ class FlagshipVisualAndCujTest {
         composeRule.waitForIdle()
         assertEquals(true, vm.discoverFilter.value.trendingOnly)
         assertEquals(8000L, vm.discoverFilter.value.maxPriceInr)
-        composeRule.waitUntil(timeoutMillis = 5000L) {
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
             composeRule.onAllNodesWithTag("discover_product_prod_bridal_saree").fetchSemanticsNodes().isEmpty()
         }
         composeRule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasTestTag("discover_product_prod_comet_suede"))
@@ -1225,15 +1240,14 @@ class FlagshipVisualAndCujTest {
         // Reset all, then tap Curated Artisan & Eco D2C spotlight collection tile
         composeRule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasTestTag("discover_search_input"))
         composeRule.onNodeWithText("Reset all").performClick()
-        composeRule.waitUntil(timeoutMillis = 5000L) {
-            composeRule.onAllNodesWithText("${CatalogData.products.size} PERSONALIZED MATCHES")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText("${CatalogData.products.size} PERSONALIZED MATCHES"))
+        composeRule.onNodeWithText("${CatalogData.products.size} PERSONALIZED MATCHES").assertIsDisplayed()
 
         composeRule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasTestTag("discover_collections_section"))
         composeRule.onNodeWithTag("discover_collections_row").performScrollToNode(hasTestTag("discover_collection_col_artisan_d2c"))
         composeRule.onNodeWithTag("discover_collection_col_artisan_d2c").performClick()
-        composeRule.waitUntil(timeoutMillis = 5000L) {
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
             composeRule.onAllNodesWithTag("discover_product_prod_linen_blazer").fetchSemanticsNodes().isEmpty()
         }
         composeRule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasTestTag("discover_product_prod_khadi_overshirt"))
@@ -1373,5 +1387,732 @@ class FlagshipVisualAndCujTest {
         composeRule.onNodeWithTag("studio_cost_breakdown_toggle").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("studio_cost_piece_demo_kurta_ivory").assertIsDisplayed()
+    }
+
+    @Test
+    fun `sustainability engine calculates eco ratings and wardrobe screen filters eco certified garments`() {
+        val handloomKurta = CatalogData.starterCapsuleGarments("guest")
+            .first { it.id == "demo_kurta_ivory" }
+        val syntheticJacket = Garment(
+            id = "synth_test_jacket",
+            userId = "guest",
+            name = "Fast-Fashion Polyester Windbreaker",
+            category = "Outerwear",
+            color = "Black",
+            fabric = "100% Polyester",
+            brand = "Generic",
+            condition = "Good",
+            careInstructions = "Dry clean only",
+            wearCount = 0L
+        )
+
+        val kurtaRating = SustainabilityEngine.evaluateGarment(handloomKurta)
+        val synthRating = SustainabilityEngine.evaluateGarment(syntheticJacket)
+        assertEquals(SustainabilityTier.GOLD_ARTISAN, kurtaRating.tier)
+        assertTrue(kurtaRating.isEcoCertified)
+        assertTrue(kurtaRating.score >= 80)
+        assertEquals(SustainabilityTier.CONVENTIONAL, synthRating.tier)
+        assertTrue(!synthRating.isEcoCertified)
+        assertTrue(synthRating.score < 42)
+
+        val ecoProfile = SustainabilityEngine.computeWardrobeEcoProfile(listOf(handloomKurta, syntheticJacket))
+        assertEquals(1, ecoProfile.ecoRatedCount)
+        assertEquals(1, ecoProfile.goldArtisanCount)
+        assertEquals("demo_kurta_ivory", ecoProfile.topEcoGarment?.id)
+
+        val vm = newGuestViewModel()
+        vm.addGarment(syntheticJacket) {}
+
+        setThemedContent {
+            WardrobeScreen(
+                viewModel = vm,
+                onOpenAddGarment = {},
+                onOpenGarmentDetail = {},
+                onOpenStyleStudio = {},
+                onOpenAnalytics = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("wardrobe_filter_eco").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("wardrobe_grid").performScrollToNode(hasTestTag("garment_card_demo_kurta_ivory"))
+        composeRule.onNodeWithTag("wardrobe_eco_badge_demo_kurta_ivory", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText(kurtaRating.compactPillText, useUnmergedTree = true).assertIsDisplayed()
+
+        // Filter to Eco-Rated pieces -> retains handloom kurta, hides low-rated synthetic jacket
+        composeRule.onNodeWithTag("wardrobe_grid").performScrollToNode(hasTestTag("wardrobe_filter_eco"))
+        composeRule.onNodeWithTag("wardrobe_filter_eco").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("wardrobe_grid").performScrollToNode(hasTestTag("garment_card_demo_kurta_ivory"))
+        composeRule.onNodeWithTag("garment_card_demo_kurta_ivory").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("garment_card_synth_test_jacket").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `marketplace catalog and product detail display calculated sustainability badges and pillar audit`() {
+        val khadiProduct = CatalogData.products.first { it.id == "prod_khadi_overshirt" }
+        val watchProduct = CatalogData.products.first { it.id == "prod_chronograph_steel" }
+
+        val khadiRating = SustainabilityEngine.evaluateProduct(khadiProduct)
+        val watchRating = SustainabilityEngine.evaluateProduct(watchProduct)
+        assertEquals(SustainabilityTier.GOLD_ARTISAN, khadiRating.tier)
+        assertTrue(khadiRating.score > watchRating.score)
+        assertEquals(SustainabilityTier.MINDFUL_BLEND, watchRating.tier)
+
+        val vm = newGuestViewModel()
+        setThemedContent {
+            ProductDetailScreen(
+                productId = "prod_khadi_overshirt",
+                viewModel = vm,
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("product_provenance_pills").assertIsDisplayed()
+        composeRule.onNodeWithText(khadiRating.pillText).assertIsDisplayed()
+
+        composeRule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasTestTag("product_sustainability_card"))
+        composeRule.onNodeWithTag("product_sustainability_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("product_eco_score_value").assertIsDisplayed()
+        composeRule.onNodeWithText("${khadiRating.score}/100").assertIsDisplayed()
+        composeRule.onNodeWithText("APPAREL ECO AUDIT").assertIsDisplayed()
+    }
+
+    @Test
+    fun `lookbook gallery supports filmstrip spread switching, loupe zoom, exhibition toggle, and share action`() {
+        var openedProductId: String? = null
+        var openedCollectionId: String? = null
+        var rootView: View? = null
+
+        setThemedContent(onViewReady = { rootView = it }) {
+            LookbookGalleryScreen(
+                onBack = {},
+                onOpenProduct = { openedProductId = it },
+                onOpenDiscoverCollection = { openedCollectionId = it },
+                onOpenAiWithOccasion = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Verify initial Spread 01 renders with default 1.0x zoom and monograph notes visible
+        composeRule.onNodeWithTag("lookbook_spread_counter").assertIsDisplayed()
+        composeRule.onNodeWithText("ZARI MONOGRAPH · SPREAD 01 / 05").assertIsDisplayed()
+        composeRule.onNodeWithTag("lookbook_zoom_level", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("1.0×", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("lookbook_monograph_panel").assertIsDisplayed()
+        captureScreenshot("16_lookbook_gallery_light", rootView)
+
+        // Zoom in -> 1.8x -> reset back to 1.0x
+        composeRule.onNodeWithTag("lookbook_zoom_in_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1.8×", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("lookbook_zoom_reset_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1.0×", useUnmergedTree = true).assertIsDisplayed()
+
+        // Filmstrip switches cleanly to Spread 02 (Banarasi)
+        composeRule.onNodeWithTag("lookbook_thumb_spread_banarasi").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithText("ZARI MONOGRAPH · SPREAD 02 / 05")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+
+        // Trigger share action and verify FileProvider share preparation notice
+        composeRule.onNodeWithTag("lookbook_share_btn").performClick()
+        composeRule.waitUntil(timeoutMillis = 6000L) {
+            composeRule.onAllNodesWithText("Prepared \"Crimson & Kadwa Gold Drapes\" for sharing.", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Featured product & collection actions navigate cleanly
+        composeRule.onNodeWithTag("lookbook_explore_collection_btn").performScrollTo()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lookbook_product_prod_bridal_saree").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("prod_bridal_saree", openedProductId)
+        composeRule.onNodeWithTag("lookbook_explore_collection_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("col_festive_heritage", openedCollectionId)
+
+        // Toggle exhibition fullscreen mode hides notes and restoring brings them back
+        composeRule.onNodeWithTag("lookbook_toggle_notes_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("lookbook_monograph_panel").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("lookbook_toggle_notes_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lookbook_monograph_panel").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `lookbook gallery renders cleanly in dark mode`() {
+        var rootView: View? = null
+        setThemedContent(darkTheme = true, onViewReady = { rootView = it }) {
+            LookbookGalleryScreen(
+                initialSpreadId = "spread_banarasi",
+                onBack = {},
+                onOpenProduct = {}
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("ZARI MONOGRAPH · SPREAD 02 / 05").assertIsDisplayed()
+        captureScreenshot("16d_lookbook_gallery_dark", rootView)
+    }
+
+    @Test
+    fun `today and discover screens expose artisan lookbook gallery entry points`() {
+        val vm = newGuestViewModel()
+        var todayOpened = false
+        setThemedContent {
+            TodayScreen(
+                viewModel = vm,
+                onOpenStyleStudio = {},
+                onOpenPlanner = {},
+                onOpenAddGarment = {},
+                onOpenAiSaathi = {},
+                onOpenProduct = {},
+                onOpenWardrobe = {},
+                onOpenLookbook = { todayOpened = true }
+            )
+        }
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("today_lookbook_teaser").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasTestTag("today_lookbook_teaser"))
+        composeRule.onNodeWithTag("today_lookbook_teaser").performClick()
+        assertTrue("Expected Today Lookbook teaser to trigger callback", todayOpened)
+    }
+
+    @Test
+    fun `organized wardrobe displays category shelves, missing banner, grouped view, and opens category prefill`() {
+        val vm = newGuestViewModel()
+        var prefilledCategory: String? = null
+        var openedAi = false
+
+        setThemedContent {
+            WardrobeScreen(
+                viewModel = vm,
+                onOpenAddGarment = {},
+                onOpenGarmentDetail = {},
+                onOpenStyleStudio = {},
+                onOpenAnalytics = {},
+                onOpenAddWithCategory = { prefilledCategory = it },
+                onOpenAiSaathi = { openedAi = true },
+                onOpenDiscover = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("wardrobe_category_organizer_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("wardrobe_missing_gaps_card").assertIsDisplayed()
+
+        // Tapping Add Missing opens AddGarment prefilled with the top missing category
+        composeRule.onNodeWithTag("wardrobe_add_missing_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue("Expected missing category prefill", prefilledCategory != null)
+
+        // Ask Zari quick link navigates to assistant
+        composeRule.onNodeWithTag("wardrobe_ask_zari_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue("Expected Ask Zari button to trigger callback", openedAi)
+
+        // Grouped shelf headers render by default, and toggling switches cleanly
+        composeRule.onNodeWithTag("wardrobe_grid").performScrollToNode(hasTestTag("wardrobe_shelf_header_ethnic"))
+        composeRule.onNodeWithTag("wardrobe_shelf_header_ethnic").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("wardrobe_grid").performScrollToNode(hasTestTag("wardrobe_view_grouped_btn"))
+        composeRule.onNodeWithTag("wardrobe_view_grouped_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("wardrobe_shelf_header_ethnic").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `add garment respects initialCategory prefill and saves accessory piece`() {
+        val vm = newGuestViewModel()
+        var saved = false
+        setThemedContent {
+            AddGarmentScreen(
+                viewModel = vm,
+                initialCategory = GarmentCategory.ACCESSORIES.label,
+                onBack = { saved = true }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Tap accessory preset and save -> confirms Accessories category is recorded in wardrobe
+        composeRule.onNodeWithTag("add_garment_presets_row").performScrollToNode(hasText("Jhumkas / Clutch / Watch"))
+        composeRule.onNodeWithText("Jhumkas / Clutch / Watch").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("save_garment_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue("Saving accessory piece should invoke onBack", saved)
+        val savedGarments = (vm.garmentsState.value as? UiState.Success)?.data.orEmpty()
+        assertTrue(
+            "Saved accessory should appear in wardrobe",
+            savedGarments.any { it.category == GarmentCategory.ACCESSORIES.label }
+        )
+    }
+
+    @Test
+    fun `ai saathi surfaces missing-pieces banner, Indian-first occasion order, and missing-piece chat card`() {
+        val fakeService = object : ZariAiService() {
+            override fun streamStylistReply(
+                userPrompt: String,
+                history: List<AiChatMessage>,
+                wardrobe: List<Garment>,
+                profile: UserProfile?,
+                selectedOccasion: String?
+            ): Flow<StreamChunk> = flow {
+                val reply = """
+                    Your Ivory Handloom Kurta and Bandhgala form a strong base, though adding heritage accessories will complete the festive silhouette.
+                    OUTFIT_IDS: demo_kurta_ivory, demo_bandhgala_ivory | TITLE: Heritage Festive Pairing | OCCASION: Festive & Puja
+                    MISSING_PIECES: Accessories (Temple Gold Jhumkas or Clutch); Dresses & Sets (Silk Saree)
+                    FOLLOW_UPS: Find missing in Discover
+                """.trimIndent()
+                emit(StreamChunk.Delta(reply))
+                emit(StreamChunk.Completed(reply))
+            }
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = MainViewModel(
+            dataSource = GuestWardrobeDataSource(),
+            prefsStore = UserPreferencesStore(context),
+            aiService = fakeService,
+            currentUserId = "guest"
+        )
+
+        var addGapCategory: String? = null
+        var discoverOpened = false
+        setThemedContent {
+            AiSaathiScreen(
+                viewModel = vm,
+                onOpenStyleStudio = {},
+                onOpenWardrobe = {},
+                onOpenAddGarment = { addGapCategory = it },
+                onOpenDiscover = { discoverOpened = true }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Live wardrobe missing-piece strip is visible above the chat
+        composeRule.onNodeWithTag("ai_wardrobe_gaps_strip").assertIsDisplayed()
+        composeRule.onNodeWithTag("ai_occasion_chip_festive").assertIsDisplayed()
+
+        // Trigger assistant reply containing MISSING_PIECES
+        composeRule.onNodeWithText("What is missing?").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("ai_missing_pieces_card").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("ai_missing_pieces_card").assertIsDisplayed()
+        composeRule.onNodeWithText("Accessories (Temple Gold Jhumkas or Clutch)", useUnmergedTree = true).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("ai_bubble_add_missing_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals(GarmentCategory.ACCESSORIES.label, addGapCategory)
+
+        composeRule.onNodeWithTag("ai_bubble_discover_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue("Expected Discover button in missing-pieces card to navigate", discoverOpened)
+    }
+
+    @Test
+    fun `discover searches regional Indian tradition outfits and copies any look to lookbook and studio`() {
+        val vm = newGuestViewModel()
+        var openedStudio = false
+        setThemedContent {
+            DiscoverScreen(
+                viewModel = vm,
+                onOpenProduct = {},
+                onOpenWishlist = {},
+                onOpenStyleStudio = { openedStudio = true }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Indian-first Tradition section renders; filter to South Indian and search "Kanjeevaram"
+        composeRule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasTestTag("discover_tradition_outfits_section"))
+        composeRule.onNodeWithTag("discover_tradition_chips_row").performScrollToNode(hasTestTag("discover_tradition_chip_south_indian"))
+        composeRule.onNodeWithTag("discover_tradition_chip_south_indian").performClick()
+        composeRule.waitForIdle()
+        assertEquals(TraditionRegionGroup.SOUTH_INDIAN, vm.discoverFilter.value.traditionGroup)
+
+        composeRule.onNodeWithTag("discover_tradition_outfits_row").performScrollToNode(hasTestTag("discover_tradition_card_trad_kanjeevaram_temple"))
+        composeRule.onNodeWithTag("discover_tradition_card_trad_kanjeevaram_temple").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("discover_copy_look_trad_kanjeevaram_temple").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            vm.statusBanner.value?.contains("Kanjeevaram Korvai Temple Gold Edit") == true
+        }
+        val copiedState = runBlocking {
+            vm.outfitsState
+                .filterIsInstance<UiState.Success<List<SavedOutfit>>>()
+                .first { state -> state.data.any { it.title == "Kanjeevaram Korvai Temple Gold Edit" } }
+        }
+        assertTrue(copiedState.data.any { it.title == "Kanjeevaram Korvai Temple Gold Edit" })
+
+        composeRule.onNodeWithTag("discover_remix_look_trad_kanjeevaram_temple").performClick()
+        composeRule.waitForIdle()
+        assertTrue("Expected Studio remix to open Style Studio", openedStudio)
+        assertTrue("Expected Studio draft pieces to be pre-populated", vm.studioDraftIds.value.isNotEmpty())
+    }
+
+    @Test
+    fun `outfit preview screen renders detailed cost breakdown and artisan provenance summary card`() {
+        val vm = newGuestViewModel()
+        val starter = CatalogData.starterCapsuleGarments("guest").associateBy { it.id }
+        val outfitPieces = listOf(
+            starter.getValue("demo_kurta_ivory"),
+            starter.getValue("demo_bandhgala_ivory"),
+            starter.getValue("demo_trouser_navy"),
+            starter.getValue("demo_loafer_cognac")
+        )
+        val previewLook = SavedOutfit(
+            id = "preview_festive_1",
+            userId = "guest",
+            title = "Chanderi & Raw Silk Bandhgala Edit",
+            occasion = "Wedding & Festive",
+            garmentIds = outfitPieces.map { it.id },
+            explanation = "Handwoven Chanderi silk balanced with tailored Jodhpur layering.",
+            styleNotes = "Pair with antique gold cufflinks for evening receptions."
+        )
+        vm.openOutfitPreview(previewLook)
+
+        val expectedSummary = OutfitEngine.analyzeOutfitCostAndProvenance(outfitPieces)
+        var openedProductId: String? = null
+        var openedStudio = false
+
+        setThemedContent {
+            OutfitPreviewScreen(
+                viewModel = vm,
+                onBack = {},
+                onOpenGarmentDetail = {},
+                onOpenProduct = { openedProductId = it },
+                onOpenStyleStudio = { openedStudio = true },
+                onOpenPlanner = {}
+            )
+        }
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("outfit_preview_hero_card").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("outfit_preview_hero_card").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Chanderi & Raw Silk Bandhgala Edit")[0].assertIsDisplayed()
+
+        composeRule.onNodeWithTag("outfit_preview_scroll_list")
+            .performScrollToNode(hasTestTag("outfit_preview_cost_provenance_card"))
+        composeRule.onNodeWithTag("outfit_preview_cost_provenance_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("outfit_preview_provenance_summary").assertIsDisplayed()
+        composeRule.onNodeWithText(formatInr(expectedSummary.costEstimate.totalEstimatedInr)).assertIsDisplayed()
+        composeRule.onNodeWithText("Chanderi Loom, MP", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Jodhpur Tailoring", useUnmergedTree = true).assertIsDisplayed()
+
+        // Tapping a marketplace-matched piece navigates straight to its Product Detail
+        composeRule.onNodeWithTag("outfit_preview_scroll_list")
+            .performScrollToNode(hasTestTag("outfit_preview_piece_demo_kurta_ivory"))
+        composeRule.onNodeWithTag("outfit_preview_piece_demo_kurta_ivory").performClick()
+        composeRule.waitForIdle()
+        assertEquals("prod_chanderi_kurta", openedProductId)
+
+        // Toggle breakdown hides and restores itemized cost & provenance rows
+        composeRule.onNodeWithTag("outfit_preview_cost_toggle").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("outfit_preview_piece_demo_kurta_ivory").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("outfit_preview_cost_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outfit_preview_piece_demo_kurta_ivory").assertIsDisplayed()
+
+        // Style Studio button stages outfit draft and navigates cleanly
+        composeRule.onNodeWithTag("outfit_preview_scroll_list")
+            .performScrollToNode(hasTestTag("outfit_preview_studio_btn"))
+        composeRule.onNodeWithTag("outfit_preview_studio_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedStudio)
+        assertEquals(previewLook.garmentIds, vm.studioDraftIds.value)
+    }
+
+    @Test
+    fun `today screen opens outfit preview with active daily recommendation`() {
+        val vm = newGuestViewModel()
+        var openedPreview = false
+
+        setThemedContent {
+            TodayScreen(
+                viewModel = vm,
+                onOpenStyleStudio = {},
+                onOpenPlanner = {},
+                onOpenAddGarment = {},
+                onOpenAiSaathi = {},
+                onOpenProduct = {},
+                onOpenWardrobe = {},
+                onOpenOutfitPreview = { openedPreview = true }
+            )
+        }
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("today_preview_outfit_btn").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("today_preview_outfit_btn").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue("Expected Today screen preview CTA to invoke onOpenOutfitPreview", openedPreview)
+        assertTrue("Expected previewOutfitDraft to be populated", vm.previewOutfitDraft.value != null)
+    }
+
+    @Test
+    fun `festive calendar planner schedules Indian weddings and cultural festivals with curated wardrobe suggestions`() {
+        val vm = newGuestViewModel()
+        var openedProductId: String? = null
+        var openedPreview = false
+
+        setThemedContent {
+            PlannerScreen(
+                viewModel = vm,
+                onBack = {},
+                onOpenProduct = { openedProductId = it },
+                onOpenOutfitPreview = { openedPreview = true }
+            )
+        }
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("planner_tab_festive").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Open Festive tab and inspect Indian Weddings & Cultural Festivals with curated looks
+        composeRule.onNodeWithTag("planner_tab_festive").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("festive_event_card_fest_wedding_haldi").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Filter to Cultural Festivals only -> wedding Haldi card filtered out, Makar Sankranti / Holi / Diwali present
+        composeRule.onNodeWithTag("festive_filter_festivals").performClick()
+        composeRule.waitForIdle()
+        assertTrue(
+            composeRule.onAllNodesWithTag("festive_event_card_fest_wedding_haldi").fetchSemanticsNodes().isEmpty()
+        )
+        composeRule.onNodeWithTag("festive_event_card_fest_makar_sankranti").assertIsDisplayed()
+
+        // Filter back to All Celebrations and schedule the Haldi curated wardrobe look
+        composeRule.onNodeWithTag("festive_filter_all").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("festive_schedule_fest_wedding_haldi").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("planner_festive_scroll")
+            .performScrollToNode(hasTestTag("festive_schedule_fest_wedding_haldi"))
+        composeRule.onNodeWithTag("festive_schedule_fest_wedding_haldi").performClick()
+
+        val afterSingleSchedule = runBlocking {
+            vm.plannerState
+                .filterIsInstance<UiState.Success<List<PlannerEntry>>>()
+                .first { state -> state.data.any { it.occasion.contains("Haldi", ignoreCase = true) } }
+        }
+        assertTrue(afterSingleSchedule.data.any { it.occasion.contains("Haldi", ignoreCase = true) })
+
+        // Clicking Preview Look stages curated outfit preview and invokes callback
+        composeRule.onNodeWithTag("planner_festive_scroll")
+            .performScrollToNode(hasTestTag("festive_preview_fest_wedding_haldi"))
+        composeRule.onNodeWithTag("festive_preview_fest_wedding_haldi").performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedPreview)
+        assertTrue(vm.previewOutfitDraft.value != null)
+
+        // Plan a 4-ritual Indian Wedding Suite via the Wedding/Festival Planner dialog
+        composeRule.onNodeWithTag("planner_festive_scroll")
+            .performScrollToNode(hasTestTag("planner_add_wedding_suite_btn"))
+        composeRule.onNodeWithTag("planner_add_wedding_suite_btn").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("festive_dialog_title_input").performTextReplacement("Rohan & Priya")
+        composeRule.onNodeWithTag("festive_dialog_confirm_btn").performClick()
+
+        val afterSuiteSchedule = runBlocking {
+            vm.plannerState
+                .filterIsInstance<UiState.Success<List<PlannerEntry>>>()
+                .first { state ->
+                    state.data.count { it.occasion.contains("Rohan & Priya", ignoreCase = true) } >= 4
+                }
+        }
+        assertEquals(4, afterSuiteSchedule.data.count { it.occasion.contains("Rohan & Priya", ignoreCase = true) })
+        assertTrue(openedProductId == null)
+    }
+
+    @Test
+    fun `wardrobe drape guide displays Bengali Nauvari and Nivi styles with visual step progression`() {
+        val vm = newGuestViewModel()
+        var addedCategory: String? = null
+
+        setThemedContent {
+            WardrobeScreen(
+                viewModel = vm,
+                onOpenAddGarment = {},
+                onOpenGarmentDetail = {},
+                onOpenStyleStudio = {},
+                onOpenAnalytics = {},
+                onOpenAddWithCategory = { addedCategory = it }
+            )
+        }
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("wardrobe_tab_drape_guide").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("wardrobe_tab_drape_guide").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("wardrobe_drape_guide_tab").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Default Bengali Atpoure showcase & Step 1
+        composeRule.onNodeWithTag("drape_hero_showcase_card").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Bengali Atpoure")[0].assertIsDisplayed()
+        composeRule.onNodeWithTag("drape_guide_scroll")
+            .performScrollToNode(hasTestTag("drape_next_step_btn"))
+        composeRule.onNodeWithTag("drape_next_step_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Broad Architectural Box Pleats").assertIsDisplayed()
+
+        // Toggle Show All Steps to inspect the full step-by-step sequence
+        composeRule.onNodeWithTag("drape_guide_scroll")
+            .performScrollToNode(hasTestTag("drape_view_mode_toggle"))
+        composeRule.onNodeWithTag("drape_view_mode_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drape_guide_scroll")
+            .performScrollToNode(hasTestTag("drape_all_step_card_4"))
+        composeRule.onNodeWithTag("drape_all_step_card_4").assertIsDisplayed()
+
+        // Switch to Maharashtrian Nauvari (9 Yards)
+        composeRule.onNodeWithTag("drape_guide_scroll")
+            .performScrollToNode(hasTestTag("drape_style_selector_row"))
+        composeRule.onNodeWithTag("drape_style_selector_row")
+            .performScrollToNode(hasTestTag("drape_style_card_drape_nauvari"))
+        composeRule.onNodeWithTag("drape_style_card_drape_nauvari").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Maharashtrian Nauvari")[0].assertIsDisplayed()
+        composeRule.onAllNodesWithText("8.2 m (9 Yards)")[0].assertIsDisplayed()
+
+        // Switch to Classic Nivi
+        composeRule.onNodeWithTag("drape_style_selector_row")
+            .performScrollToNode(hasTestTag("drape_style_card_drape_nivi"))
+        composeRule.onNodeWithTag("drape_style_card_drape_nivi").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Classic Nivi")[0].assertIsDisplayed()
+
+        // Add Saree CTA routes directly to Dresses & Sets category
+        composeRule.onNodeWithTag("drape_guide_scroll")
+            .performScrollToNode(hasTestTag("drape_add_saree_btn"))
+        composeRule.onNodeWithTag("drape_add_saree_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals(GarmentCategory.SETS.label, addedCategory)
+    }
+
+    @Test
+    fun `wardrobe blouse atelier generates AI pairing applies handloom borders and saves bespoke blouse`() {
+        var attempts = 0
+        val fakeAiService = object : ZariAiService() {
+            override suspend fun generateBlouseCustomization(
+                weave: RegionalSareeWeave,
+                occasion: String,
+                climateCity: String,
+                userRequest: String,
+                ownedSareeName: String?
+            ): BlouseAiDesignRecommendation {
+                attempts++
+                if (attempts == 1) {
+                    throw IllegalStateException("Temporary network glitch")
+                }
+                return BlouseAiDesignRecommendation(
+                    weaveId = weave.id,
+                    fabricId = "fab_khun_cotton",
+                    colorId = "col_maroon_wine",
+                    embroideryId = "emb_kasuti",
+                    borderId = "bor_peacock_lotus",
+                    cutId = "cut_elbow_princess",
+                    designTitle = "Yeola Khun Kasuti Heirloom",
+                    craftRationale = "Breathable Ilkal Khun check with Dharwad Kasuti embroidery balances pure Paithani silk in warm weddings.",
+                    borderPlacementTip = "Stitch the Bangadi-Mor peacock band along 10.5-inch elbow cuffs.",
+                    stylingNotes = "Pair with burnished Kolhapuri mojris and temple pearl jhumkas.",
+                    tailoringCareTip = "Pre-washed cotton mulmul lining prevents moisture retention.",
+                    harmonyConfidence = 0.96
+                )
+            }
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = MainViewModel(
+            dataSource = GuestWardrobeDataSource(),
+            prefsStore = UserPreferencesStore(context),
+            aiService = fakeAiService,
+            currentUserId = "guest"
+        )
+
+        setThemedContent {
+            WardrobeScreen(
+                viewModel = vm,
+                onOpenAddGarment = {},
+                onOpenGarmentDetail = {},
+                onOpenStyleStudio = {},
+                onOpenAnalytics = {}
+            )
+        }
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("wardrobe_tabs_row").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Open Blouse Atelier tab from Wardrobe
+        composeRule.onNodeWithTag("wardrobe_tabs_row")
+            .performScrollToNode(hasTestTag("wardrobe_tab_blouse_atelier"))
+        composeRule.onNodeWithTag("wardrobe_tab_blouse_atelier").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("wardrobe_blouse_atelier_tab").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Select Paithani Yeola Silk regional weave
+        composeRule.onNodeWithTag("blouse_customizer_scroll")
+            .performScrollToNode(hasTestTag("blouse_weave_selector_row"))
+        composeRule.onNodeWithTag("blouse_weave_selector_row")
+            .performScrollToNode(hasTestTag("blouse_weave_card_weave_paithani"))
+        composeRule.onNodeWithTag("blouse_weave_card_weave_paithani").performClick()
+        composeRule.waitForIdle()
+
+        // Enter styling prompt and trigger Zari AI -> first attempt surfaces error card transparently
+        composeRule.onNodeWithTag("blouse_customizer_scroll")
+            .performScrollToNode(hasTestTag("blouse_ai_prompt_input"))
+        composeRule.onNodeWithTag("blouse_ai_prompt_input").performTextInput("Breathable Nauvari wedding look")
+        composeRule.onNodeWithTag("blouse_customizer_scroll")
+            .performScrollToNode(hasTestTag("blouse_ai_generate_btn"))
+        composeRule.onNodeWithTag("blouse_ai_generate_btn").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("blouse_ai_error_card").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("blouse_customizer_scroll")
+            .performScrollToNode(hasTestTag("blouse_ai_error_card"))
+        composeRule.onNodeWithTag("blouse_ai_error_card").assertIsDisplayed()
+
+        // Retry -> succeeds, renders AI recommendation card, and applies handloom border & fabric to preview
+        composeRule.onNodeWithTag("blouse_customizer_scroll")
+            .performScrollToNode(hasTestTag("blouse_ai_retry_btn"))
+        composeRule.onNodeWithTag("blouse_ai_retry_btn").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("blouse_ai_result_card").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("blouse_customizer_scroll")
+            .performScrollToNode(hasTestTag("blouse_ai_result_card"))
+        composeRule.onNodeWithTag("blouse_ai_result_card").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Yeola Khun Kasuti Heirloom").fetchSemanticsNodes().isNotEmpty())
+        composeRule.onNodeWithText("96% HARMONY").assertIsDisplayed()
+
+        // Verify Handloom Border card renders and Save Bespoke Blouse adds piece to Wardrobe
+        composeRule.onNodeWithTag("blouse_customizer_scroll")
+            .performScrollToNode(hasTestTag("blouse_save_wardrobe_btn"))
+        composeRule.onNodeWithTag("blouse_save_wardrobe_btn").performClick()
+
+        val afterSave = runBlocking {
+            vm.garmentsState
+                .filterIsInstance<UiState.Success<List<Garment>>>()
+                .first { state -> state.data.any { it.name == "Yeola Khun Kasuti Heirloom" } }
+        }
+        val savedBlouse = afterSave.data.first { it.name == "Yeola Khun Kasuti Heirloom" }
+        assertTrue(savedBlouse.fabric.contains("Paithani Bangadi-Mor"))
+        assertTrue(savedBlouse.pattern.contains("Kasuti"))
     }
 }

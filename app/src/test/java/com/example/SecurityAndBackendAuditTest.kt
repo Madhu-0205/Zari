@@ -5,13 +5,14 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
-import com.example.ai.StyleSaathiAiService
+import com.example.ai.ZariAiService
 import com.example.core.cleanupAllLocalWardrobeFiles
 import com.example.core.generateAuthNoncePair
 import com.example.core.isAllowedGarmentImageUri
 import com.example.core.isSafeExternalHttpsUrl
 import com.example.core.validateGoogleIdTokenClaims
 import com.example.core.writeExportJsonToCacheFile
+import com.example.core.writeLookbookSpreadImageToCache
 import com.example.data.model.Garment
 import com.example.data.model.OutfitSource
 import com.example.data.model.PlannerEntry
@@ -27,9 +28,11 @@ import com.example.ui.RecognitionUiState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import androidx.core.content.FileProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,6 +42,15 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class SecurityAndBackendAuditTest {
+
+    @Before
+    fun resetFileProviderCache() {
+        runCatching {
+            val field = FileProvider::class.java.getDeclaredField("sCache")
+            field.isAccessible = true
+            (field.get(null) as? MutableMap<*, *>)?.clear()
+        }
+    }
 
     @Test
     fun `external affiliate URL validation permits only clean HTTPS URLs`() {
@@ -145,7 +157,7 @@ class SecurityAndBackendAuditTest {
         val vm = MainViewModel(
             dataSource = GuestWardrobeDataSource(context),
             prefsStore = prefsStore,
-            aiService = StyleSaathiAiService(),
+            aiService = ZariAiService(),
             currentUserId = "guest"
         )
         val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
@@ -174,7 +186,7 @@ class SecurityAndBackendAuditTest {
         val vm = MainViewModel(
             dataSource = guestDs,
             prefsStore = prefsStore,
-            aiService = StyleSaathiAiService(),
+            aiService = ZariAiService(),
             currentUserId = "guest"
         )
 
@@ -301,5 +313,27 @@ class SecurityAndBackendAuditTest {
         assertEquals(0, guestDs.observePlanner("guest").first().size)
         assertEquals(0, guestDs.observeWishlist("guest").first().size)
         assertFalse(prefsStore.preferences.first().guestModeActive)
+    }
+
+    @Test
+    fun `writeLookbookSpreadImageToCache renders FileProvider JPEG URI and rotates old shares`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val lookbookDir = File(context.cacheDir, "lookbook").apply { mkdirs() }
+        val staleFile = File(lookbookDir, "stale_spread.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        assertTrue(staleFile.exists())
+
+        val shareUri = writeLookbookSpreadImageToCache(
+            context = context,
+            drawableRes = R.drawable.img_lookbook_banarasi,
+            spreadId = "spread_banarasi"
+        )
+        assertTrue(shareUri != null)
+        assertEquals("content", shareUri?.scheme)
+        assertEquals("${context.packageName}.fileprovider", shareUri?.authority)
+        assertFalse("Stale cached lookbook shares should be cleaned up", staleFile.exists())
+
+        val files = lookbookDir.listFiles().orEmpty()
+        assertEquals(1, files.size)
+        assertTrue("Generated spread JPEG should be non-empty", files.first().length() > 1024L)
     }
 }

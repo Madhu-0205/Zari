@@ -383,7 +383,7 @@ fun SavedOutfitBoardCard(
     val resolvedGarments = outfit.garmentIds.mapNotNull { gid -> garments.firstOrNull { it.id == gid } }
     val sourceLabel = when (OutfitSource.fromWire(outfit.source)) {
         OutfitSource.STYLE_STUDIO -> "STUDIO BOARD"
-        OutfitSource.AI_SAATHI -> "AI SAATHI"
+        OutfitSource.AI_SAATHI -> "ZARI AI"
         OutfitSource.TODAY_ENGINE -> "CURATED"
     }
 

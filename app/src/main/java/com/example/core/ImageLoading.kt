@@ -5,7 +5,7 @@ import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 
-object StyleSaathiImageLoader {
+object ZariImageLoader {
     @Volatile
     private var instance: ImageLoader? = null
 

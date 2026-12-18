@@ -78,7 +78,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.example.core.StyleSaathiImageLoader
+import com.example.core.ZariImageLoader
 import com.example.data.model.Garment
 import com.example.data.model.GarmentCategory
 import com.example.data.model.WearStyleCategory
@@ -150,17 +150,6 @@ private data class GarmentPreset(
 
 private val quickGarmentPresets = listOf(
     GarmentPreset(
-        chipLabel = "Midi / Slip Dress",
-        defaultName = "Satin Bias-Cut Midi Dress",
-        category = GarmentCategory.SETS.label,
-        subcategory = "Midi Dress",
-        fabric = "Silk Satin",
-        fit = "Bias Fluid",
-        care = "Dry clean or cold hand wash",
-        occasions = setOf("Dinner", "Festive", "Evening"),
-        seasons = setOf("All-Season", "Summer")
-    ),
-    GarmentPreset(
         chipLabel = "Banarasi / Silk Saree",
         defaultName = "Handloom Zari Border Saree",
         category = GarmentCategory.SETS.label,
@@ -170,17 +159,6 @@ private val quickGarmentPresets = listOf(
         care = "Dry clean only · Store in muslin",
         occasions = setOf("Wedding", "Festive"),
         seasons = setOf("Festive", "All-Season")
-    ),
-    GarmentPreset(
-        chipLabel = "Anarkali / Lehenga",
-        defaultName = "Flared Chanderi Anarkali Set",
-        category = GarmentCategory.SETS.label,
-        subcategory = "Anarkali Set",
-        fabric = "Chanderi Silk",
-        fit = "Flared",
-        care = "Dry clean only",
-        occasions = setOf("Wedding", "Festive"),
-        seasons = setOf("Festive", "Winter")
     ),
     GarmentPreset(
         chipLabel = "Chanderi Kurta",
@@ -194,48 +172,15 @@ private val quickGarmentPresets = listOf(
         seasons = setOf("All-Season", "Summer")
     ),
     GarmentPreset(
-        chipLabel = "Evening Co-ord",
-        defaultName = "Relaxed Linen Co-ord Set",
+        chipLabel = "Anarkali / Lehenga",
+        defaultName = "Flared Chanderi Anarkali Set",
         category = GarmentCategory.SETS.label,
-        subcategory = "Co-ord Set",
-        fabric = "European Linen",
-        fit = "Relaxed",
-        care = "Machine wash cold gentle",
-        occasions = setOf("Travel", "Everyday", "Work"),
-        seasons = setOf("Summer", "All-Season")
-    ),
-    GarmentPreset(
-        chipLabel = "Poplin Shirt",
-        defaultName = "Crisp Cotton Poplin Shirt",
-        category = GarmentCategory.TOPS.label,
-        subcategory = "Button-Down Shirt",
-        fabric = "Giza Cotton",
-        fit = "Tailored",
-        care = "Machine wash cold",
-        occasions = setOf("Work", "Interview", "Everyday"),
-        seasons = setOf("All-Season")
-    ),
-    GarmentPreset(
-        chipLabel = "Tailored Trousers",
-        defaultName = "Pleated Wide-Leg Trousers",
-        category = GarmentCategory.BOTTOMS.label,
-        subcategory = "Tailored Trousers",
-        fabric = "Wool-Tencel Blend",
-        fit = "Relaxed Tapered",
-        care = "Steam & dry clean",
-        occasions = setOf("Work", "Interview", "Travel"),
-        seasons = setOf("All-Season", "Winter")
-    ),
-    GarmentPreset(
-        chipLabel = "Linen Blazer",
-        defaultName = "Single-Breasted Linen Blazer",
-        category = GarmentCategory.OUTERWEAR.label,
-        subcategory = "Blazer",
-        fabric = "Linen-Wool",
-        fit = "Structured",
+        subcategory = "Anarkali Set",
+        fabric = "Chanderi Silk",
+        fit = "Flared",
         care = "Dry clean only",
-        occasions = setOf("Work", "Interview", "Wedding"),
-        seasons = setOf("All-Season", "Winter")
+        occasions = setOf("Wedding", "Festive"),
+        seasons = setOf("Festive", "Winter")
     ),
     GarmentPreset(
         chipLabel = "Jutti / Loafers",
@@ -247,6 +192,72 @@ private val quickGarmentPresets = listOf(
         care = "Wipe clean & store in dust bag",
         occasions = setOf("Festive", "Wedding", "Everyday"),
         seasons = setOf("All-Season")
+    ),
+    GarmentPreset(
+        chipLabel = "Jhumkas / Clutch / Watch",
+        defaultName = "Antique Gold Jhumkas & Silk Potli",
+        category = GarmentCategory.ACCESSORIES.label,
+        subcategory = "Jewelry & Bag",
+        fabric = "Brass & Handloom Silk",
+        fit = "One Size",
+        care = "Keep dry in velvet pouch",
+        occasions = setOf("Festive", "Wedding", "Everyday"),
+        seasons = setOf("All-Season")
+    ),
+    GarmentPreset(
+        chipLabel = "Palazzo / Trousers",
+        defaultName = "Pleated Wide-Leg Trousers",
+        category = GarmentCategory.BOTTOMS.label,
+        subcategory = "Palazzo / Trousers",
+        fabric = "Wool-Tencel Blend",
+        fit = "Relaxed Tapered",
+        care = "Steam & dry clean",
+        occasions = setOf("Festive", "Work", "Interview", "Travel"),
+        seasons = setOf("All-Season", "Winter")
+    ),
+    GarmentPreset(
+        chipLabel = "Bandhgala / Blazer",
+        defaultName = "Raw Silk Nehru Bandhgala",
+        category = GarmentCategory.OUTERWEAR.label,
+        subcategory = "Bandhgala Jacket",
+        fabric = "Tussar Raw Silk",
+        fit = "Structured",
+        care = "Dry clean only",
+        occasions = setOf("Wedding", "Festive", "Work"),
+        seasons = setOf("All-Season", "Winter")
+    ),
+    GarmentPreset(
+        chipLabel = "Midi / Slip Dress",
+        defaultName = "Satin Bias-Cut Midi Dress",
+        category = GarmentCategory.SETS.label,
+        subcategory = "Midi Dress",
+        fabric = "Silk Satin",
+        fit = "Bias Fluid",
+        care = "Dry clean or cold hand wash",
+        occasions = setOf("Dinner", "Festive", "Evening"),
+        seasons = setOf("All-Season", "Summer")
+    ),
+    GarmentPreset(
+        chipLabel = "Poplin / Mandarin Top",
+        defaultName = "Crisp Cotton Poplin Shirt",
+        category = GarmentCategory.TOPS.label,
+        subcategory = "Button-Down Shirt",
+        fabric = "Giza Cotton",
+        fit = "Tailored",
+        care = "Machine wash cold",
+        occasions = setOf("Work", "Interview", "Everyday"),
+        seasons = setOf("All-Season")
+    ),
+    GarmentPreset(
+        chipLabel = "Evening Co-ord",
+        defaultName = "Relaxed Linen Co-ord Set",
+        category = GarmentCategory.SETS.label,
+        subcategory = "Co-ord Set",
+        fabric = "European Linen",
+        fit = "Relaxed",
+        care = "Machine wash cold gentle",
+        occasions = setOf("Travel", "Everyday", "Work"),
+        seasons = setOf("Summer", "All-Season")
     )
 )
 
@@ -254,7 +265,8 @@ private val quickGarmentPresets = listOf(
 @Composable
 fun AddGarmentScreen(
     viewModel: MainViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialCategory: String? = null
 ) {
     BackHandler(onBack = onBack)
 
@@ -272,8 +284,19 @@ fun AddGarmentScreen(
     var cleanStudioFrame by remember { mutableStateOf(true) }
     var isProcessingPhoto by remember { mutableStateOf(false) }
 
+    val resolvedInitialCategory = remember(initialCategory) {
+        val raw = initialCategory?.trim()
+        if (raw.isNullOrBlank()) {
+            GarmentCategory.ETHNIC.label
+        } else {
+            GarmentCategory.entries.firstOrNull {
+                it.label.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            }?.label ?: GarmentCategory.ETHNIC.label
+        }
+    }
+
     var name by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(GarmentCategory.TOPS.label) }
+    var category by remember(resolvedInitialCategory) { mutableStateOf(resolvedInitialCategory) }
     var subcategory by remember { mutableStateOf("") }
     var colorName by remember { mutableStateOf("Warm Ivory") }
     var colorHex by remember { mutableLongStateOf(0xFFF4F0E8L) }
@@ -281,7 +304,15 @@ fun AddGarmentScreen(
     var pattern by remember { mutableStateOf("Solid") }
     var fit by remember { mutableStateOf("Regular") }
     var brand by remember { mutableStateOf("") }
-    var selectedOccasions by remember { mutableStateOf(setOf("Everyday", "Work")) }
+    var selectedOccasions by remember(resolvedInitialCategory) {
+        mutableStateOf(
+            if (resolvedInitialCategory == GarmentCategory.ETHNIC.label || resolvedInitialCategory == GarmentCategory.SETS.label) {
+                setOf("Festive", "Wedding", "Everyday")
+            } else {
+                setOf("Everyday", "Work")
+            }
+        )
+    }
     var selectedSeasons by remember { mutableStateOf(setOf("All-Season")) }
     var condition by remember { mutableStateOf("Great") }
     var careInstructions by remember { mutableStateOf("Gentle wash cold") }
@@ -425,8 +456,15 @@ fun AddGarmentScreen(
                         style = EditorialEyebrowStyle,
                         color = tokens.vermilionCampaign
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(quickGarmentPresets, key = { it.chipLabel }) { preset ->
+                    val orderedPresets = remember(initialCategory) {
+                        if (initialCategory.isNullOrBlank()) quickGarmentPresets
+                        else quickGarmentPresets.sortedByDescending { it.category.equals(initialCategory, ignoreCase = true) }
+                    }
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.testTag("add_garment_presets_row")
+                    ) {
+                        items(orderedPresets, key = { it.chipLabel }) { preset ->
                             EditorialSelectableChip(
                                 label = preset.chipLabel,
                                 selected = selectedPresetLabel == preset.chipLabel,
@@ -477,7 +515,7 @@ fun AddGarmentScreen(
                     } else if (imageUri != null) {
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(imageUri).size(900).crossfade(true).build(),
-                            imageLoader = StyleSaathiImageLoader.get(context),
+                            imageLoader = ZariImageLoader.get(context),
                             contentDescription = "Captured garment preview",
                             contentScale = if (cleanStudioFrame) ContentScale.Fit else ContentScale.Crop,
                             modifier = Modifier
@@ -650,7 +688,7 @@ fun AddGarmentScreen(
                                 } else {
                                     Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Auto-Tag with AI Saathi")
+                                    Text("Auto-Tag with Zari AI")
                                 }
                             }
 
@@ -718,7 +756,8 @@ fun AddGarmentScreen(
                         EditorialSelectableChip(
                             label = cat.label,
                             selected = category == cat.label,
-                            onClick = { category = cat.label }
+                            onClick = { category = cat.label },
+                            modifier = Modifier.testTag("add_garment_cat_${cat.name.lowercase()}")
                         )
                     }
                 }
@@ -951,7 +990,7 @@ fun AddGarmentScreen(
                         text = if (previewPairings.isNotEmpty()) {
                             "Unlocks ${previewPairings.size} instant outfit look(s) with your existing pieces (e.g., ${previewPairings.first().title})."
                         } else {
-                            "Saves directly into your Digital Wardrobe for Today HQ, Style Studio, and AI Saathi."
+                            "Saves directly into your Digital Wardrobe for Today HQ, Style Studio, and Zari AI."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

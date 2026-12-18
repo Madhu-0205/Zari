@@ -88,14 +88,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Scale
 import com.example.R
-import com.example.core.StyleSaathiImageLoader
+import com.example.core.ZariImageLoader
 import com.example.core.isAllowedGarmentImageUri
 import com.example.data.model.Garment
 import com.example.data.model.WearStyleCategory
+import com.example.domain.SustainabilityEngine
 import com.example.ui.theme.BodoniModaFamily
 import com.example.ui.theme.EditorialEyebrowStyle
 import com.example.ui.theme.LocalAtelierTokens
@@ -113,6 +115,7 @@ fun formatInr(amount: Long): String {
 
 fun drawableResForKey(key: String): Int? = when (key) {
     "img_hero_ethnic" -> R.drawable.img_hero_ethnic
+    "img_zari_atelier" -> R.drawable.img_zari_atelier
     "img_welcome_editorial" -> R.drawable.img_welcome_editorial
     "img_discover_street" -> R.drawable.img_discover_street
     "img_discover_office" -> R.drawable.img_discover_office
@@ -120,6 +123,9 @@ fun drawableResForKey(key: String): Int? = when (key) {
     "img_prod_loafer" -> R.drawable.img_prod_loafer
     "img_prod_bag" -> R.drawable.img_prod_bag
     "img_prod_jutti" -> R.drawable.img_prod_jutti
+    "img_prod_jhumka" -> R.drawable.img_prod_jhumka_1797506306394
+    "img_prod_potli" -> R.drawable.img_prod_potli_1797506306483
+    "img_prod_mojri" -> R.drawable.img_prod_mojri_1797506306212
     "img_prod_sneaker" -> R.drawable.img_prod_sneaker
     "img_prod_watch" -> R.drawable.img_prod_watch
     "img_prod_saree" -> R.drawable.img_prod_saree
@@ -131,6 +137,9 @@ fun drawableResForKey(key: String): Int? = when (key) {
     "img_prod_kurta_ivory" -> R.drawable.img_prod_kurta_ivory
     "img_prod_trouser_navy" -> R.drawable.img_prod_trouser_navy
     "img_prod_mandarin_shirt" -> R.drawable.img_prod_mandarin_shirt
+    "img_lookbook_banarasi" -> R.drawable.img_lookbook_banarasi
+    "img_lookbook_chanderi" -> R.drawable.img_lookbook_chanderi
+    "img_lookbook_khadi_craft" -> R.drawable.img_lookbook_khadi_craft
     else -> null
 }
 
@@ -152,56 +161,90 @@ fun Modifier.editorialPressScale(
 }
 
 @Composable
-fun StyleSaathiWordmark(
+fun ZariWordmark(
     modifier: Modifier = Modifier,
-    subtitle: String = "CONTEMPORARY ATELIER"
+    subtitle: String = "INDIAN LUXURY ATELIER"
 ) {
     val tokens = LocalAtelierTokens.current
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Surface(
-            modifier = Modifier.size(34.dp),
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.onBackground,
-            border = BorderStroke(1.dp, tokens.hairlineBorder)
+            modifier = Modifier.size(38.dp),
+            shape = RoundedCornerShape(10.dp),
+            color = Color(0xFF111015),
+            border = BorderStroke(1.dp, tokens.goldHairlineBorder)
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 Image(
-                    painter = painterResource(id = R.drawable.ic_stylesaathi_emblem),
-                    contentDescription = "StyleSaathi Atelier Crest",
+                    painter = painterResource(id = R.drawable.ic_zari_emblem),
+                    contentDescription = "Zari Atelier Crest",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
                 Text(
-                    text = "STYLESAATHI",
-                    style = MaterialTheme.typography.titleMedium.copy(
+                    text = "ZARI",
+                    style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = BodoniModaFamily,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.8.sp
                     ),
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Box(
                     modifier = Modifier
                         .size(5.dp)
-                        .clip(CircleShape)
-                        .background(tokens.vermilionCampaign)
+                        .graphicsLayer { rotationZ = 45f }
+                        .background(tokens.zariGold)
                 )
             }
             Text(
                 text = subtitle,
                 style = EditorialEyebrowStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = tokens.zariGold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+@Composable
+fun ZariOrnamentalDivider(
+    modifier: Modifier = Modifier,
+    accentColor: Color = LocalAtelierTokens.current.zariGold
+) {
+    val tokens = LocalAtelierTokens.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            thickness = 0.75.dp,
+            color = tokens.hairlineBorder
+        )
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .graphicsLayer { rotationZ = 45f }
+                .background(accentColor.copy(alpha = 0.85f))
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            thickness = 0.75.dp,
+            color = tokens.hairlineBorder
+        )
     }
 }
 
@@ -293,6 +336,7 @@ fun EditorialHero(
             .fillMaxWidth()
             .height(height)
             .clip(shape)
+            .border(0.75.dp, tokens.goldHairlineBorder, shape)
     ) {
         Image(
             painter = painterResource(id = imageRes),
@@ -420,7 +464,7 @@ fun GarmentVisualThumbnail(
                         .scale(Scale.FILL)
                         .crossfade(true)
                         .build(),
-                    imageLoader = StyleSaathiImageLoader.get(context),
+                    imageLoader = ZariImageLoader.get(context),
                     contentDescription = garment.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -510,6 +554,16 @@ fun GarmentArchiveCard(
                 garment = garment,
                 modifier = Modifier.fillMaxSize(),
                 cornerRadius = 10.dp
+            )
+            val ecoRating = remember(garment) { SustainabilityEngine.evaluateGarment(garment) }
+            SustainabilityBadgePill(
+                rating = ecoRating,
+                compact = true,
+                overlaySurface = true,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .testTag("wardrobe_eco_badge_${garment.id}")
             )
             if (isSelected) {
                 Box(

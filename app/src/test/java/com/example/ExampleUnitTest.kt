@@ -2,11 +2,22 @@ package com.example
 
 import com.example.core.AppLanguage
 import com.example.core.localizedCopy
+import com.example.data.model.BlouseCustomizerCatalog
+import com.example.data.model.BlouseCutStyle
 import com.example.data.model.CatalogData
+import com.example.data.model.DrapeVisualDiagramType
+import com.example.data.model.FestiveCalendarCatalog
+import com.example.data.model.FestiveEventCategory
 import com.example.data.model.Garment
 import com.example.data.model.GarmentCategory
+import com.example.data.model.LookbookData
+import com.example.data.model.MarketplaceCategory
+import com.example.data.model.SareeDrapeGuideData
 import com.example.data.model.SmartBuyVerdict
+import com.example.data.model.TraditionOutfitData
+import com.example.data.model.TraditionRegionGroup
 import com.example.data.model.UserProfile
+import com.example.data.model.WearStyleCategory
 import com.example.domain.OutfitEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -209,5 +220,338 @@ class ExampleUnitTest {
         val elapsedMs = elapsedNs / 1_000_000.0
         println("BENCHMARK: 100x OutfitEngine + 10-product SmartBuy over ${largeWardrobe.size} garments took ${"%.2f".format(elapsedMs)} ms")
         assertTrue("Expected < 250ms for 100 iterations, was $elapsedMs ms", elapsedMs < 250.0)
+    }
+
+    @Test
+    fun `lookbook spreads reference valid catalog products, resolve indices, and build share captions`() {
+        val spreads = LookbookData.spreads
+        assertEquals(5, spreads.size)
+        val catalogById = CatalogData.products.associateBy { it.id }
+
+        spreads.forEach { spread ->
+            assertTrue(spread.title.isNotBlank())
+            assertTrue(spread.artisanGuild.isNotBlank())
+            assertTrue(spread.craftRegion.isNotBlank())
+            assertTrue(spread.featuredProductIds.isNotEmpty())
+            spread.featuredProductIds.forEach { pid ->
+                assertNotNull("Featured product $pid missing from CatalogData", catalogById[pid])
+            }
+            assertEquals(
+                spread.id,
+                spreads[LookbookData.indexForId(spread.id)].id
+            )
+        }
+        assertEquals(0, LookbookData.indexForId("non_existent_spread"))
+
+        val banarasi = spreads.first { it.id == "spread_banarasi" }
+        val featured = banarasi.featuredProductIds.mapNotNull { catalogById[it] }
+        val caption = LookbookData.buildShareCaption(banarasi, featured)
+        assertTrue(caption.contains("ZARI MONOGRAPH · SPREAD 02"))
+        assertTrue(caption.contains(banarasi.title))
+        assertTrue(caption.contains(banarasi.craftRegion))
+        assertTrue(caption.contains(featured.first().name))
+    }
+
+    @Test
+    fun `indian-first ordering puts ethnic and regional traditions before western and other`() {
+        assertEquals(GarmentCategory.ETHNIC, GarmentCategory.entries.first())
+        assertEquals(GarmentCategory.SETS, GarmentCategory.entries[1])
+        assertEquals(WearStyleCategory.ETHNIC, WearStyleCategory.entries.first())
+        assertEquals(WearStyleCategory.FUSION, WearStyleCategory.entries[1])
+        assertEquals(WearStyleCategory.WESTERN, WearStyleCategory.entries.last())
+
+        val marketCats = MarketplaceCategory.entries
+        assertEquals(MarketplaceCategory.ALL, marketCats.first())
+        assertEquals(MarketplaceCategory.ETHNIC, marketCats[1])
+        assertEquals(MarketplaceCategory.INDO_WESTERN, marketCats[2])
+
+        val traditionOutfits = TraditionOutfitData.outfits
+        val firstContemporaryIndex = traditionOutfits.indexOfFirst {
+            it.regionGroup == TraditionRegionGroup.GLOBAL_CONTEMPORARY
+        }
+        assertTrue("Expected Indian outfits before Contemporary & Other", firstContemporaryIndex >= 8)
+        assertEquals(TraditionRegionGroup.NORTH_INDIAN, traditionOutfits.first().regionGroup)
+
+        val starter = CatalogData.starterCapsuleGarments("u_indian")
+        val daily = OutfitEngine.generateDailyRecommendations(
+            garments = starter,
+            profile = UserProfile(userId = "u_indian", preferredName = "Aarav")
+        )
+        assertTrue(daily.isNotEmpty())
+        assertEquals("Festive & Indo-Western", daily.first().occasion)
+    }
+
+    @Test
+    fun `wardrobe gap report identifies covered and missing categories and laundry blocks`() {
+        val sparseWardrobe = listOf(
+            Garment(id = "k1", name = "Ivory Chanderi Kurta", category = GarmentCategory.ETHNIC.label),
+            Garment(id = "t1", name = "Mandarin Shirt", category = GarmentCategory.TOPS.label, inLaundry = true),
+            Garment(id = "b1", name = "Navy Trousers", category = GarmentCategory.BOTTOMS.label)
+        )
+        val report = OutfitEngine.computeWardrobeGaps(sparseWardrobe)
+        assertTrue(GarmentCategory.ETHNIC in report.coveredCategories)
+        assertTrue(GarmentCategory.BOTTOMS in report.coveredCategories)
+        assertTrue(GarmentCategory.TOPS !in report.coveredCategories)
+        assertEquals(1, report.laundryBlockedCount)
+
+        val missingCategories = report.missingItems.map { it.category }
+        assertTrue(GarmentCategory.TOPS in missingCategories)
+        assertTrue(GarmentCategory.FOOTWEAR in missingCategories)
+        assertTrue(GarmentCategory.ACCESSORIES in missingCategories)
+        assertTrue(GarmentCategory.SETS in missingCategories)
+
+        val topsGap = report.missingItems.first { it.category == GarmentCategory.TOPS }
+        assertTrue(topsGap.laundryBlockedOnly)
+    }
+
+    @Test
+    fun `inspired tradition outfit matching maps clean owned pieces without duplicating and flags missing items`() {
+        val chanderiLook = TraditionOutfitData.outfits.first { it.id == "trad_chanderi_puja" }
+        val starter = CatalogData.starterCapsuleGarments("guest")
+        val match = OutfitEngine.matchInspiredOutfitToWardrobe(chanderiLook, starter)
+
+        val matchedValues = match.matchedGarmentsByRole.values.toList()
+        assertTrue(matchedValues.isNotEmpty())
+        assertEquals(matchedValues.size, matchedValues.distinctBy { it.id }.size)
+        // Starter capsule has Ethnic, Outerwear, Bottoms, Footwear, Tops, not Accessories
+        assertTrue(
+            "Accessories should be identified as missing from starter capsule",
+            match.missingPieces.any { it.category == GarmentCategory.ACCESSORIES }
+        )
+    }
+
+    @Test
+    fun `catalog exposes dedicated artisan jhumka potli and mojri craft pieces`() {
+        val ids = CatalogData.products.associateBy { it.id }
+        val jhumka = ids["prod_kundan_jhumka"]
+        val potli = ids["prod_zari_potli"]
+        val mojri = ids["prod_marori_mojri"]
+
+        assertNotNull(jhumka)
+        assertNotNull(potli)
+        assertNotNull(mojri)
+        assertEquals(MarketplaceCategory.JEWELRY, jhumka?.category)
+        assertEquals(MarketplaceCategory.BAGS, potli?.category)
+        assertEquals(MarketplaceCategory.FOOTWEAR, mojri?.category)
+        assertTrue(jhumka?.variants?.all { it.lowestPriceOffer != null } == true)
+        assertTrue(potli?.variants?.all { it.lowestPriceOffer != null } == true)
+        assertTrue(mojri?.variants?.all { it.lowestPriceOffer != null } == true)
+    }
+
+    @Test
+    fun `accessory matching engine adapts finishes to palette and links owned pieces when available`() {
+        val kurta = Garment(
+            id = "e_kurta",
+            name = "Crimson Banarasi Kurta",
+            category = GarmentCategory.ETHNIC.label,
+            color = "Crimson",
+            fabric = "Banarasi Silk",
+            occasions = listOf("Festive & Puja")
+        )
+        val indigoShirt = Garment(
+            id = "w_indigo",
+            name = "Indigo Khadi Overshirt",
+            category = GarmentCategory.TOPS.label,
+            color = "Indigo",
+            fabric = "Khadi Linen",
+            occasions = listOf("Smart Casual")
+        )
+        val ownedJhumka = Garment(
+            id = "own_jhumka",
+            name = "Antique Temple Jhumkas",
+            category = GarmentCategory.ACCESSORIES.label,
+            subcategory = "Jhumkas",
+            color = "Antique Gold"
+        )
+        val ownedMojri = Garment(
+            id = "own_mojri",
+            name = "Marori Gold Mojris",
+            category = GarmentCategory.FOOTWEAR.label,
+            subcategory = "Mojris",
+            color = "Cognac"
+        )
+
+        val crimsonPlan = OutfitEngine.recommendAccessoriesForOutfit(
+            outfitId = "o_crimson",
+            outfitTitle = "Crimson Festive Kurta",
+            occasion = "Festive & Puja",
+            baseGarments = listOf(kurta),
+            wardrobe = listOf(kurta, ownedJhumka, ownedMojri)
+        )
+        assertTrue(crimsonPlan.jhumkaMatch.recommendedTitle.contains("Kundan", ignoreCase = true))
+        assertTrue(crimsonPlan.potliMatch.recommendedTitle.contains("Emerald Velvet", ignoreCase = true))
+        assertTrue(crimsonPlan.mojriMatch.recommendedTitle.contains("Marori", ignoreCase = true))
+        assertEquals("own_jhumka", crimsonPlan.jhumkaMatch.ownedGarment?.id)
+        assertNull(crimsonPlan.potliMatch.ownedGarment)
+        assertEquals("own_mojri", crimsonPlan.mojriMatch.ownedGarment?.id)
+        assertTrue(crimsonPlan.harmonyScore in 90..100)
+
+        val indigoPlan = OutfitEngine.recommendAccessoriesForOutfit(
+            outfitId = "o_indigo",
+            outfitTitle = "Indigo Evening Look",
+            occasion = "Dinner",
+            baseGarments = listOf(indigoShirt),
+            wardrobe = listOf(indigoShirt)
+        )
+        assertTrue(indigoPlan.jhumkaMatch.recommendedTitle.contains("Silver", ignoreCase = true))
+        assertNull(indigoPlan.jhumkaMatch.ownedGarment)
+    }
+
+    @Test
+    fun `buildAccessoryPairingPlans prioritizes Indian ethnic outfits first from starter capsule`() {
+        val starter = CatalogData.starterCapsuleGarments("guest")
+        val daily = OutfitEngine.generateDailyRecommendations(
+            garments = starter,
+            profile = UserProfile(userId = "guest", preferredName = "Aarav")
+        )
+        val plans = OutfitEngine.buildAccessoryPairingPlans(
+            savedOutfits = emptyList(),
+            dailyRecommendations = daily,
+            wardrobe = starter
+        )
+        assertTrue("Expected non-empty accessory pairing plans", plans.isNotEmpty())
+        assertEquals(WearStyleCategory.ETHNIC.label, plans.first().wearStyleLabel)
+    }
+
+    @Test
+    fun `analyzeOutfitCostAndProvenance computes cost breakdown craft origins and eco index`() {
+        val starter = CatalogData.starterCapsuleGarments("guest").associateBy { it.id }
+        val outfitPieces = listOf(
+            starter.getValue("demo_kurta_ivory"),
+            starter.getValue("demo_bandhgala_ivory"),
+            starter.getValue("demo_trouser_navy"),
+            starter.getValue("demo_loafer_cognac")
+        )
+
+        val summary = OutfitEngine.analyzeOutfitCostAndProvenance(outfitPieces)
+        assertEquals(37440L, summary.costEstimate.totalEstimatedInr)
+        assertEquals(3744L, summary.projectedCostPerWear10xInr)
+        assertEquals(4, summary.pieceDetails.size)
+        assertTrue(summary.artisanPieceCount >= 1)
+        assertTrue(summary.directToConsumerCount >= 2)
+        assertTrue(summary.averageEcoScore in 50..100)
+        assertTrue("Expected Chanderi craft origin", summary.craftRegions.any { it.contains("Chanderi", ignoreCase = true) })
+        assertTrue("Expected Jodhpur tailoring origin", summary.craftRegions.any { it.contains("Jodhpur", ignoreCase = true) })
+        assertTrue(summary.provenanceNarrative.contains("artisan clusters"))
+
+        val emptySummary = OutfitEngine.analyzeOutfitCostAndProvenance(emptyList())
+        assertEquals(0L, emptySummary.costEstimate.totalEstimatedInr)
+        assertEquals(0, emptySummary.artisanPieceCount)
+        assertTrue(emptySummary.pieceDetails.isEmpty())
+    }
+
+    @Test
+    fun `festive calendar catalog and suggestion engine curate looks for Indian weddings and festivals`() {
+        val events = FestiveCalendarCatalog.upcomingEvents()
+        assertTrue(events.any { it.category == FestiveEventCategory.WEDDING_FUNCTION })
+        assertTrue(events.any { it.category == FestiveEventCategory.CULTURAL_FESTIVAL })
+
+        val diwali = events.first { it.id == "fest_diwali_taash" }
+        val starter = CatalogData.starterCapsuleGarments("guest").map { garment ->
+            if (garment.category == GarmentCategory.OUTERWEAR.label) garment.copy(inLaundry = true) else garment
+        }
+        val suggestion = OutfitEngine.suggestWardrobeForFestiveEvent(diwali, starter)
+
+        assertTrue("Expected ready wardrobe pieces for Diwali", suggestion.matchedGarments.isNotEmpty())
+        assertTrue(
+            "Expected laundry-blocked Bandhgala to be flagged when no clean outerwear is ready",
+            suggestion.laundryBlockedMatches.any { it.id == "demo_bandhgala_ivory" }
+        )
+        assertTrue(
+            "Starter capsule lacks Accessories so Accessories should be marked missing",
+            GarmentCategory.ACCESSORIES in suggestion.missingCategories
+        )
+        assertTrue("Expected catalog product completions", suggestion.recommendedCatalogPieces.isNotEmpty())
+        assertTrue(suggestion.readinessPercent in 20..100)
+        assertTrue(suggestion.curatedOutfit.garmentIds.isNotEmpty())
+
+        val weddingSuite = FestiveCalendarCatalog.buildCustomWeddingSuiteEvents(
+            celebrationTitle = "Meera & Arjun",
+            weddingDateKey = "2026-12-26"
+        )
+        assertEquals(4, weddingSuite.size)
+        assertEquals("2026-12-24", weddingSuite[0].dateKey)
+        assertEquals("2026-12-25", weddingSuite[1].dateKey)
+        assertEquals("2026-12-26", weddingSuite[2].dateKey)
+        assertEquals("2026-12-27", weddingSuite[3].dateKey)
+        assertTrue(weddingSuite.all { it.category == FestiveEventCategory.WEDDING_FUNCTION })
+    }
+
+    @Test
+    fun `saree drape guide defines Bengali Maharashtrian Nauvari Nivi and Gujarati visual steps`() {
+        val styles = SareeDrapeGuideData.styles
+        val catalogById = CatalogData.products.associateBy { it.id }
+
+        assertTrue(styles.any { it.id == "drape_bengali" && it.name.contains("Bengali") })
+        assertTrue(styles.any { it.id == "drape_nauvari" && it.name.contains("Nauvari") })
+        assertTrue(styles.any { it.id == "drape_nivi" && it.name.contains("Nivi") })
+        assertTrue(styles.any { it.id == "drape_gujarati" && it.name.contains("Gujarati") })
+
+        styles.forEach { style ->
+            assertTrue("Expected at least 5 steps for ${style.name}", style.steps.size >= 5)
+            assertTrue(style.illustrationRes != 0)
+            assertTrue(style.idealFabrics.isNotEmpty())
+            style.steps.forEachIndexed { idx, step ->
+                assertEquals(idx + 1, step.stepNumber)
+                assertTrue(step.title.isNotBlank())
+                assertTrue(step.instruction.isNotBlank())
+                assertTrue(step.visualCue.isNotBlank())
+                assertTrue(step.pinOrFoldTip.isNotBlank())
+            }
+            style.matchedCatalogProductIds.forEach { pid ->
+                assertNotNull("Catalog product $pid missing for ${style.name}", catalogById[pid])
+            }
+        }
+
+        val bengali = styles.first { it.id == "drape_bengali" }
+        assertTrue(bengali.steps.any { it.diagramType == DrapeVisualDiagramType.BOX_PLEATS })
+        assertTrue(bengali.steps.any { it.diagramType == DrapeVisualDiagramType.ATPORE_SHOULDER_KEY })
+
+        val nauvari = styles.first { it.id == "drape_nauvari" }
+        assertTrue(nauvari.sareeLength.contains("9 Yards"))
+        assertTrue(nauvari.steps.any { it.diagramType == DrapeVisualDiagramType.KACHCHA_TUCK })
+    }
+
+    @Test
+    fun `blouse customizer matches regional saree weaves with handloom borders embroidery and tailor specs`() {
+        val weaves = BlouseCustomizerCatalog.sareeWeaves
+        assertTrue(weaves.size >= 7)
+
+        weaves.forEach { weave ->
+            val selection = BlouseCustomizerCatalog.defaultSelectionForWeave(weave.id)
+            assertTrue("Default pair should match handloom border for ${weave.name}", selection.isHandloomBorderMatch)
+            assertTrue("Default pair should match fabric for ${weave.name}", selection.isFabricMatch)
+            assertTrue("Default harmony should be >= 90 for ${weave.name}", selection.harmonyScore >= 90)
+            assertTrue(selection.estimatedCostInr >= 2000L)
+            assertTrue(selection.estimatedArtisanDays >= 3)
+        }
+
+        val paithaniGarment = Garment(
+            id = "saree_1",
+            name = "Emerald Paithani Nauvari Saree",
+            category = GarmentCategory.SETS.label,
+            fabric = "Yeola Paithani Silk",
+            pattern = "Peacock Zari Border"
+        )
+        val matchedWeave = BlouseCustomizerCatalog.matchWeaveForGarment(paithaniGarment)
+        assertEquals("weave_paithani", matchedWeave.id)
+
+        val defaultPaithani = BlouseCustomizerCatalog.defaultSelectionForWeave("weave_paithani")
+        val nonMatchingBorder = BlouseCustomizerCatalog.borderOptions.first { it.id == "bor_kalka_paisley" }
+        val experimental = defaultPaithani.copy(
+            border = nonMatchingBorder,
+            cut = BlouseCutStyle.HIGH_COLLAR
+        )
+        assertTrue(!experimental.isHandloomBorderMatch)
+        assertTrue(defaultPaithani.harmonyScore > experimental.harmonyScore)
+
+        val shareSpec = BlouseCustomizerCatalog.buildTailorSpecShareText(
+            selection = defaultPaithani,
+            aiDesignTitle = "Yeola Emerald Heritage",
+            aiCraftNote = "Balanced Kasuti over Khun loom"
+        )
+        assertTrue(shareSpec.contains("Paithani Yeola Silk"))
+        assertTrue(shareSpec.contains("Yeola Emerald Heritage"))
+        assertTrue(shareSpec.contains(defaultPaithani.border.name))
     }
 }

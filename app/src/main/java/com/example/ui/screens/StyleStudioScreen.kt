@@ -80,9 +80,12 @@ import com.example.data.model.OutfitSource
 import com.example.data.model.PlannerEntry
 import com.example.data.model.SavedOutfit
 import com.example.data.model.WearStyleCategory
+import com.example.domain.AccessorySlotType
 import com.example.domain.OutfitEngine
 import com.example.ui.MainViewModel
 import com.example.ui.UiState
+import com.example.ui.components.AccessoryMatchPanel
+import com.example.ui.components.BlouseCustomizerPanel
 import com.example.ui.components.EditorialBannerCard
 import com.example.ui.components.EditorialBottomSheet
 import com.example.ui.components.EditorialEmptyState
@@ -114,7 +117,7 @@ private enum class StudioSlot(val label: String, val acceptedCategories: Set<Str
     ACCESSORY("Watch & Bag", setOf(GarmentCategory.ACCESSORIES.label))
 }
 
-private enum class StudioViewMode { COLLAGE, STRIP }
+private enum class StudioViewMode { COLLAGE, STRIP, ACCESSORIES, BLOUSE }
 
 private val studioOccasionPresets = listOf(
     "Festive & Puja",
@@ -149,7 +152,9 @@ fun StyleStudioScreen(
     viewModel: MainViewModel,
     onBack: () -> Unit,
     onOpenPlanner: () -> Unit,
-    onOpenProduct: (String) -> Unit = {}
+    onOpenProduct: (String) -> Unit = {},
+    onOpenAddGarment: (String?) -> Unit = {},
+    onOpenOutfitPreview: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -159,10 +164,13 @@ fun StyleStudioScreen(
 
     val garmentsUi by viewModel.garmentsState.collectAsStateWithLifecycle()
     val outfitsUi by viewModel.outfitsState.collectAsStateWithLifecycle()
+    val savedAccessoryPlans by viewModel.accessoryPairingPlans.collectAsStateWithLifecycle()
+    val blouseAiState by viewModel.blouseAiState.collectAsStateWithLifecycle()
     val draftIds by viewModel.studioDraftIds.collectAsStateWithLifecycle()
     val draftTitle by viewModel.studioDraftTitle.collectAsStateWithLifecycle()
     val draftOccasion by viewModel.studioDraftOccasion.collectAsStateWithLifecycle()
     val banner by viewModel.statusBanner.collectAsStateWithLifecycle()
+    var localAccessoryBanner by remember { mutableStateOf<String?>(null) }
 
     val activeGarments = remember(garmentsUi) {
         ((garmentsUi as? UiState.Success)?.data.orEmpty()).filter { !it.archived }
@@ -282,7 +290,7 @@ fun StyleStudioScreen(
                     IconButton(
                         onClick = {
                             val summary = buildString {
-                                appendLine("StyleSaathi Outfit Board: $lookTitle ($lookOccasion)")
+                                appendLine("Zari Outfit Board: $lookTitle ($lookOccasion)")
                                 appendLine("Estimated Marketplace Value: ${formatInr(costEstimate.totalEstimatedInr)}")
                                 selectedList.forEach { appendLine("• ${it.name} — ${it.color} (${it.fabric})") }
                                 appendLine("Notes: $styleNote")
@@ -302,25 +310,174 @@ fun StyleStudioScreen(
             )
         }
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            LazyColumn(
-                modifier = Modifier
-                    .widthIn(max = 820.dp)
-                    .fillMaxSize()
-                    .testTag("studio_scroll_list"),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                if (banner != null) {
-                    item(key = "studio_banner") {
-                        EditorialBannerCard(message = banner.orEmpty(), onDismiss = viewModel::clearBanner)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .testTag("studio_workspace_tabs"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "tab_collage") {
+                            EditorialSelectableChip(
+                                label = "Collage",
+                                selected = viewMode == StudioViewMode.COLLAGE,
+                                onClick = { viewMode = StudioViewMode.COLLAGE },
+                                modifier = Modifier.testTag("studio_mode_collage")
+                            )
+                        }
+                        item(key = "tab_strip") {
+                            EditorialSelectableChip(
+                                label = "Strip",
+                                selected = viewMode == StudioViewMode.STRIP,
+                                onClick = { viewMode = StudioViewMode.STRIP },
+                                modifier = Modifier.testTag("studio_mode_strip")
+                            )
+                        }
+                        item(key = "tab_accessories") {
+                            EditorialSelectableChip(
+                                label = "Accessory Match",
+                                selected = viewMode == StudioViewMode.ACCESSORIES,
+                                onClick = { viewMode = StudioViewMode.ACCESSORIES },
+                                modifier = Modifier.testTag("studio_mode_accessories")
+                            )
+                        }
+                        item(key = "tab_blouse") {
+                            EditorialSelectableChip(
+                                label = "Blouse Craft",
+                                selected = viewMode == StudioViewMode.BLOUSE,
+                                onClick = { viewMode = StudioViewMode.BLOUSE },
+                                modifier = Modifier.testTag("studio_mode_blouse")
+                            )
+                        }
                     }
+                    HorizontalDivider(thickness = 0.75.dp, color = tokens.hairlineBorder)
                 }
+            }
+
+            if (viewMode == StudioViewMode.ACCESSORIES) {
+                val activeStudioPlan = remember(selectedList, activeGarments, lookTitle, lookOccasion) {
+                    if (selectedList.isEmpty()) null
+                    else OutfitEngine.recommendAccessoriesForOutfit(
+                        outfitId = "active_studio_board",
+                        outfitTitle = "Current Board: $lookTitle",
+                        occasion = lookOccasion,
+                        baseGarments = selectedList,
+                        wardrobe = activeGarments
+                    )
+                }
+                val combinedPlans = remember(activeStudioPlan, savedAccessoryPlans) {
+                    listOfNotNull(activeStudioPlan) + savedAccessoryPlans.filter { it.outfitId != "active_studio_board" }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("studio_accessory_match_tab"),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    AccessoryMatchPanel(
+                        plans = combinedPlans,
+                        isStudioContext = true,
+                        onApplyOwnedToBoard = { garment, slotType ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val targetSlot = if (slotType == AccessorySlotType.MOJRIS) StudioSlot.FOOTWEAR else StudioSlot.ACCESSORY
+                            assignGarmentToSlot(targetSlot, garment)
+                            localAccessoryBanner = "Paired ${garment.name} onto your Studio board."
+                            viewMode = StudioViewMode.COLLAGE
+                        },
+                        onOpenOutfitInStudio = { plan ->
+                            pieceTransforms.clear()
+                            applyOutfitPiecesToBoard(plan.baseGarments, plan.outfitTitle, plan.occasion)
+                            viewMode = StudioViewMode.COLLAGE
+                        },
+                        onOpenAddGarmentForCategory = { cat -> onOpenAddGarment(cat) },
+                        onOpenProduct = onOpenProduct,
+                        onEmptyAddGarment = { onOpenAddGarment(null) },
+                        modifier = Modifier
+                            .widthIn(max = 820.dp)
+                            .fillMaxSize()
+                    )
+                }
+            } else if (viewMode == StudioViewMode.BLOUSE) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("studio_blouse_craft_tab"),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val activeBanner = localAccessoryBanner ?: banner
+                    if (activeBanner != null) {
+                        EditorialBannerCard(
+                            message = activeBanner,
+                            onDismiss = {
+                                localAccessoryBanner = null
+                                viewModel.clearBanner()
+                            },
+                            modifier = Modifier
+                                .widthIn(max = 820.dp)
+                                .padding(horizontal = 20.dp, vertical = 8.dp)
+                        )
+                    }
+                    BlouseCustomizerPanel(
+                        wardrobeGarments = activeGarments,
+                        aiState = blouseAiState,
+                        onRequestAiMatch = { weave, occasion, userReq, ownedName, onApply ->
+                            viewModel.generateAiBlouseMatch(
+                                weave = weave,
+                                occasion = occasion,
+                                userRequest = userReq,
+                                ownedSareeName = ownedName,
+                                onRecommendationReady = onApply
+                            )
+                        },
+                        onResetAiState = viewModel::resetBlouseAiState,
+                        onSaveBlouseToWardrobe = { selection, aiTitle, aiCareTip ->
+                            viewModel.saveCustomBlouseToWardrobe(
+                                selection = selection,
+                                aiTitle = aiTitle,
+                                aiCareTip = aiCareTip
+                            )
+                        },
+                        modifier = Modifier
+                            .widthIn(max = 820.dp)
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .widthIn(max = 820.dp)
+                        .fillMaxWidth()
+                        .testTag("studio_scroll_list"),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    val activeBanner = localAccessoryBanner ?: banner
+                    if (activeBanner != null) {
+                        item(key = "studio_banner") {
+                            EditorialBannerCard(
+                                message = activeBanner,
+                                onDismiss = {
+                                    localAccessoryBanner = null
+                                    viewModel.clearBanner()
+                                }
+                            )
+                        }
+                    }
 
                 item(key = "studio_canvas") {
                     Column(
@@ -409,35 +566,54 @@ fun StyleStudioScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                EditorialSelectableChip(
-                                    label = "Collage",
-                                    selected = viewMode == StudioViewMode.COLLAGE,
-                                    onClick = { viewMode = StudioViewMode.COLLAGE },
-                                    modifier = Modifier.testTag("studio_mode_collage")
-                                )
-                                EditorialSelectableChip(
-                                    label = "Strip",
-                                    selected = viewMode == StudioViewMode.STRIP,
-                                    onClick = { viewMode = StudioViewMode.STRIP },
-                                    modifier = Modifier.testTag("studio_mode_strip")
-                                )
+                            TextButton(
+                                onClick = { viewMode = StudioViewMode.ACCESSORIES },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("studio_quick_accessories_btn")
+                            ) {
+                                Text("Match Jhumkas, Potli & Mojris", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            if (viewMode == StudioViewMode.COLLAGE && selectedList.isNotEmpty()) {
-                                TextButton(
-                                    onClick = {
-                                        slotOrder.forEach { slot ->
-                                            val g = slotSelections[slot] ?: return@forEach
-                                            pieceTransforms[g.id] = defaultStudioTransform(slot.name)
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("studio_reset_layout_btn")
-                                ) {
-                                    Icon(Icons.Outlined.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Snap Grid")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (selectedList.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = {
+                                            viewModel.openOutfitPreview(
+                                                SavedOutfit(
+                                                    id = "studio_preview_draft",
+                                                    title = lookTitle.trim().ifBlank { "Curated Outfit Board" },
+                                                    occasion = lookOccasion.trim().ifBlank { "Everyday" },
+                                                    garmentIds = selectedList.map { it.id },
+                                                    explanation = "Color harmony score $harmonyScore% composed in Style Studio.",
+                                                    styleNotes = styleNote,
+                                                    source = OutfitSource.STYLE_STUDIO.wireValue
+                                                )
+                                            )
+                                            onOpenOutfitPreview()
+                                        },
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("studio_open_preview_btn")
+                                    ) {
+                                        Text("Preview", maxLines = 1)
+                                    }
+                                }
+                                if (viewMode == StudioViewMode.COLLAGE && selectedList.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = {
+                                            slotOrder.forEach { slot ->
+                                                val g = slotSelections[slot] ?: return@forEach
+                                                pieceTransforms[g.id] = defaultStudioTransform(slot.name)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("studio_reset_layout_btn")
+                                    ) {
+                                        Icon(Icons.Outlined.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Snap Grid", maxLines = 1)
+                                    }
                                 }
                             }
                         }
@@ -960,6 +1136,7 @@ fun StyleStudioScreen(
                         Spacer(Modifier.height(24.dp))
                     }
                 }
+            }
             }
         }
     }

@@ -37,7 +37,7 @@ val NotoTeluguFamily = FontFamily(
     Font(R.font.noto_sans_telugu, FontWeight.Bold)
 )
 
-fun styleSaathiTypography(
+fun zariTypography(
     language: AppLanguage = AppLanguage.ENGLISH,
     compactScale: Boolean = false
 ): Typography {

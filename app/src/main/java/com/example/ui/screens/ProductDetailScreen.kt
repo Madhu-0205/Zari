@@ -74,6 +74,7 @@ import com.example.core.isSafeExternalHttpsUrl
 import com.example.data.model.CatalogData
 import com.example.data.model.SmartBuyVerdict
 import com.example.domain.OutfitEngine
+import com.example.domain.SustainabilityEngine
 import com.example.ui.MainViewModel
 import com.example.ui.UiState
 import com.example.ui.components.EditorialBannerCard
@@ -86,6 +87,8 @@ import com.example.ui.components.GarmentVisualThumbnail
 import com.example.ui.components.PriceHistoryCanvasChart
 import com.example.ui.components.SellerOfferRow
 import com.example.ui.components.StyleRecommendationBlock
+import com.example.ui.components.SustainabilityBadgePill
+import com.example.ui.components.SustainabilityScorecard
 import com.example.ui.components.formatInr
 import com.example.ui.theme.EditorialEyebrowStyle
 import com.example.ui.theme.LocalAtelierTokens
@@ -161,6 +164,9 @@ fun ProductDetailScreen(
         val bestOverallOffer = variant.bestOverallOffer
         val smartAnalysis = remember(product, garments, profile) {
             OutfitEngine.analyzeSmartBuy(product, garments, profile)
+        }
+        val ecoRating = remember(product) {
+            SustainabilityEngine.evaluateProduct(product)
         }
 
         val defaultTargetPrice = (lowestOffer?.totalPayableInr ?: 5000L) - 500L
@@ -281,33 +287,32 @@ fun ProductDetailScreen(
                             )
                         }
                         Text(product.name, style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
-                        if (product.isSustainable || product.isDirectToConsumer || product.craftOrigin.isNotBlank()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.testTag("product_provenance_pills")
-                            ) {
-                                if (product.isSustainable) {
-                                    EditorialTagPill(
-                                        text = "ARTISAN & SUSTAINABLE",
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = tokens.cobaltAccent
-                                    )
-                                }
-                                if (product.isDirectToConsumer) {
-                                    EditorialTagPill(
-                                        text = "INDIAN D2C LABEL",
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                if (product.craftOrigin.isNotBlank()) {
-                                    EditorialTagPill(
-                                        text = product.craftOrigin.uppercase(),
-                                        containerColor = MaterialTheme.colorScheme.surface,
-                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.testTag("product_provenance_pills")
+                        ) {
+                            SustainabilityBadgePill(rating = ecoRating)
+                            if (product.isSustainable) {
+                                EditorialTagPill(
+                                    text = "ARTISAN & SUSTAINABLE",
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = tokens.cobaltAccent
+                                )
+                            }
+                            if (product.isDirectToConsumer) {
+                                EditorialTagPill(
+                                    text = "INDIAN D2C LABEL",
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            if (product.craftOrigin.isNotBlank()) {
+                                EditorialTagPill(
+                                    text = product.craftOrigin.uppercase(),
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                         Text(product.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -520,6 +525,15 @@ fun ProductDetailScreen(
                             }
                         }
                     }
+                }
+
+                // Sustainability Rating & Traceability Audit
+                item(key = "product_eco_audit") {
+                    SustainabilityScorecard(
+                        rating = ecoRating,
+                        eyebrow = "APPAREL ECO AUDIT",
+                        testTagPrefix = "product"
+                    )
                 }
 
                 // Wishlist & Price-Drop Alert

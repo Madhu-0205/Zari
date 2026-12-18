@@ -28,8 +28,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -65,6 +67,7 @@ import com.example.ai.AiChatMessage
 import com.example.core.localizedCopy
 import com.example.data.model.CatalogData
 import com.example.data.model.Garment
+import com.example.data.model.GarmentCategory
 import com.example.data.model.OutfitSource
 import com.example.data.model.SavedOutfit
 import com.example.data.model.UserProfile
@@ -88,53 +91,59 @@ private val aiOccasionOptions = listOf(
     AiOccasionOption("all", "All"),
     AiOccasionOption("festive", "Festive & Puja"),
     AiOccasionOption("wedding", "Wedding & Sangeet"),
-    AiOccasionOption("office", "Office & Interview"),
     AiOccasionOption("indowestern", "Indo-Western"),
+    AiOccasionOption("regional", "Regional Tradition"),
+    AiOccasionOption("office", "Office & Interview"),
     AiOccasionOption("travel", "Travel & Monsoon"),
     AiOccasionOption("casual", "Casual & Campus")
 )
 
 private fun quickPromptsForOccasion(occasion: String): List<QuickPromptSuggestion> = when (occasion) {
     "Festive & Puja" -> listOf(
-        QuickPromptSuggestion("Puja kurta edit", "Style a breathable handloom kurta or saree look for morning Puja using my clean archive"),
-        QuickPromptSuggestion("Festive layering", "Layer my Ethnic wear with a bandhgala or dupatta for an evening festive gathering"),
-        QuickPromptSuggestion("Jutti & silver accent", "Suggest festive footwear and metallic accents to elevate my clean ethnic pieces"),
+        QuickPromptSuggestion("Puja kurta edit", "Style a breathable handloom kurta or saree look for morning Puja using my clean archive, and tell me what is missing."),
+        QuickPromptSuggestion("Festive layering", "Layer my Ethnic wear with a bandhgala or dupatta for an evening festive gathering."),
+        QuickPromptSuggestion("Jutti & silver accent", "Suggest festive footwear and accessories to elevate my clean ethnic pieces, and flag any missing items."),
         QuickPromptSuggestion("Smart Buy check", "Which festive catalog piece complements my existing archive best?")
     )
     "Wedding & Sangeet" -> listOf(
-        QuickPromptSuggestion("Sangeet evening", "Build a polished Sangeet outfit from my wardrobe with effortless movement"),
-        QuickPromptSuggestion("Haldi sunlight look", "Compose a bright daytime Haldi look suited for Indian humidity from my clean pieces"),
-        QuickPromptSuggestion("Reception tailoring", "Style a formal Indian reception look balancing heritage craft and sharp structure"),
+        QuickPromptSuggestion("Sangeet evening", "Build a polished Sangeet outfit from my wardrobe with effortless movement, plus note missing pieces."),
+        QuickPromptSuggestion("Haldi sunlight look", "Compose a bright daytime Haldi look suited for Indian humidity from my clean pieces."),
+        QuickPromptSuggestion("Reception tailoring", "Style a formal Indian reception look balancing heritage craft and sharp structure."),
         QuickPromptSuggestion("Wedding guest gap", "Compare catalog pieces that upgrade my wedding guest rotation")
     )
-    "Office & Interview" -> listOf(
-        QuickPromptSuggestion("Executive crisp", "Build a breathable office outfit from my clean wardrobe"),
-        QuickPromptSuggestion("Mandarin smart casual", "Combine Indian handloom tailoring with smart trousers for work"),
-        QuickPromptSuggestion("Client presentation", "Give me a confident, understated look for a formal meeting"),
-        QuickPromptSuggestion("3-day workweek", "Plan 3 cohesive work outfits with minimal repeats from my wardrobe")
-    )
     "Indo-Western" -> listOf(
-        QuickPromptSuggestion("Kurta + tailored cut", "Style an Indo-Western fusion outfit mixing ethnic craft with structured western pieces"),
-        QuickPromptSuggestion("Bandhgala over tee", "Layer a bandhgala or overshirt cleanly for a contemporary dinner look"),
-        QuickPromptSuggestion("Fusion accessories", "How should I accessorize an Indo-Western outfit with footwear I own?"),
+        QuickPromptSuggestion("Kurta + tailored cut", "Style an Indo-Western fusion outfit mixing ethnic craft with structured pieces from my closet."),
+        QuickPromptSuggestion("Bandhgala over tee", "Layer a bandhgala or overshirt cleanly for a contemporary dinner look."),
+        QuickPromptSuggestion("Fusion missing check", "What pieces are missing to unlock more Indo-Western looks from my wardrobe?"),
         QuickPromptSuggestion("Smart Buy fusion", "Which fusion piece in Discover pairs across both ethnic and western items I own?")
     )
+    "Regional Tradition" -> listOf(
+        QuickPromptSuggestion("Banarasi & Chanderi", "Suggest a North or Central Indian Chanderi / Banarasi inspired look from my available clothes and what is missing."),
+        QuickPromptSuggestion("Kanjeevaram & South", "How can I assemble a South Indian temple-gold / Kasavu inspired outfit from my closet, and what pieces do I lack?"),
+        QuickPromptSuggestion("Punjabi & Garba Festive", "Build a Punjabi Sangeet or Gujarati Garba inspired look from my wardrobe and name missing items.")
+    )
+    "Office & Interview" -> listOf(
+        QuickPromptSuggestion("Executive crisp", "Build a breathable office outfit from my clean wardrobe."),
+        QuickPromptSuggestion("Mandarin smart casual", "Combine Indian handloom tailoring with smart trousers for work."),
+        QuickPromptSuggestion("Client presentation", "Give me a confident, understated look for a formal meeting."),
+        QuickPromptSuggestion("3-day workweek", "Plan 3 cohesive work outfits with minimal repeats from my wardrobe.")
+    )
     "Travel & Monsoon" -> listOf(
-        QuickPromptSuggestion("3-day capsule pack", "Build a compact 3-day Indian travel packing edit from my clean wardrobe"),
-        QuickPromptSuggestion("Monsoon breathable", "Recommend a quick-dry, monsoon-friendly outfit from my clean archive"),
-        QuickPromptSuggestion("Airport to dinner", "Give me a versatile travel look that transitions smoothly to dinner")
+        QuickPromptSuggestion("3-day capsule pack", "Build a compact 3-day Indian travel packing edit from my clean wardrobe."),
+        QuickPromptSuggestion("Monsoon breathable", "Recommend a quick-dry, monsoon-friendly outfit from my clean archive."),
+        QuickPromptSuggestion("Airport to dinner", "Give me a versatile travel look that transitions smoothly to dinner.")
     )
     "Casual & Campus" -> listOf(
         QuickPromptSuggestion("Effortless daily", "What comfortable Indian or western everyday outfit should I wear today?"),
-        QuickPromptSuggestion("Handloom relaxed", "Style my khadi or cotton pieces for a relaxed coffee or campus afternoon"),
-        QuickPromptSuggestion("Re-wear unworn gem", "Build a fresh casual outfit around my least-worn garment")
+        QuickPromptSuggestion("Handloom relaxed", "Style my khadi or cotton pieces for a relaxed coffee or campus afternoon."),
+        QuickPromptSuggestion("Re-wear unworn gem", "Build a fresh casual outfit around my least-worn garment.")
     )
     else -> listOf(
-        QuickPromptSuggestion("Wear today", "What should I wear today?"),
-        QuickPromptSuggestion("Wedding look", "Help me dress for a wedding & sangeet"),
-        QuickPromptSuggestion("Indo-Western", "Style ethnic wear in a contemporary Indo-Western way"),
-        QuickPromptSuggestion("Puja heritage", "Create a breathable festive puja outfit from my archive"),
-        QuickPromptSuggestion("5 archive outfits", "Create 5 outfits from my wardrobe"),
+        QuickPromptSuggestion("Wear today", "Suggest an Indian-first outfit for today using my clean wardrobe, and tell me what pieces are missing."),
+        QuickPromptSuggestion("What is missing?", "Audit my available wardrobe across dresses, tops, bottoms, footwear & accessories and list what is missing."),
+        QuickPromptSuggestion("Wedding look", "Help me dress for a wedding & sangeet from my closet."),
+        QuickPromptSuggestion("Indo-Western", "Style ethnic wear in a contemporary Indo-Western way."),
+        QuickPromptSuggestion("Puja heritage", "Create a breathable festive puja outfit from my archive."),
         QuickPromptSuggestion("Smart Buy check", "Which catalog item improves my wardrobe most?")
     )
 }
@@ -145,7 +154,9 @@ fun AiSaathiScreen(
     viewModel: MainViewModel,
     onOpenStyleStudio: () -> Unit,
     onOpenWardrobe: () -> Unit,
-    onOpenProduct: (String) -> Unit = {}
+    onOpenProduct: (String) -> Unit = {},
+    onOpenAddGarment: (String?) -> Unit = { onOpenWardrobe() },
+    onOpenDiscover: () -> Unit = {}
 ) {
     val tokens = LocalAtelierTokens.current
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
@@ -155,6 +166,7 @@ fun AiSaathiScreen(
     val selectedOccasion by viewModel.selectedAiOccasion.collectAsStateWithLifecycle()
     val garmentsUi by viewModel.garmentsState.collectAsStateWithLifecycle()
     val profileUi by viewModel.profileState.collectAsStateWithLifecycle()
+    val gapReport by viewModel.wardrobeGapReport.collectAsStateWithLifecycle()
     val banner by viewModel.statusBanner.collectAsStateWithLifecycle()
 
     val garments = (garmentsUi as? UiState.Success)?.data.orEmpty()
@@ -195,7 +207,7 @@ fun AiSaathiScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 EditorialSectionHeader(
-                    eyebrow = "HYBRID ATELIER STYLIST · GEMINI AI",
+                    eyebrow = "ZARI COUTURE STYLIST · GEMINI AI",
                     title = copy.navAiSaathi,
                     actionLabel = "Closet ($cleanCount ready)",
                     onActionClick = onOpenWardrobe,
@@ -268,37 +280,85 @@ fun AiSaathiScreen(
                 }
             }
 
-            if (cleanCount < 2) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(0.75.dp, tokens.hairlineBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                ) {
+            // Wardrobe Coverage & Missing-Piece Assistant Bar
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(0.75.dp, tokens.hairlineBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .testTag("ai_wardrobe_gaps_strip")
+            ) {
+                if (cleanCount < 2) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Add 2+ clean garments in Wardrobe for outfit cards grounded in your closet.",
+                            text = "Add dresses, kurtas, bottoms, footwear & accessories in Wardrobe so Zari can style complete outfits.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(Modifier.width(8.dp))
                         TextButton(
-                            onClick = onOpenWardrobe,
+                            onClick = { onOpenAddGarment(GarmentCategory.ETHNIC.label) },
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text("Open Closet")
+                            Text("Add Pieces")
+                        }
+                    }
+                } else {
+                    val topGap = gapReport.missingItems.firstOrNull()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (topGap != null) "WARDROBE GAPS DETECTED" else "COMPLETE ARCHIVE",
+                                style = EditorialEyebrowStyle,
+                                color = if (topGap != null) tokens.vermilionCampaign else tokens.zariGold
+                            )
+                            Text(
+                                text = gapReport.headline,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (topGap != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = { onOpenAddGarment(topGap.category.label) },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("ai_add_missing_btn")
+                                ) {
+                                    Text("+ ${topGap.category.label}", maxLines = 1)
+                                }
+                            }
+                        } else {
+                            TextButton(
+                                onClick = onOpenDiscover,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("Discover")
+                            }
                         }
                     }
                 }
-            } else {
-                Spacer(Modifier.height(10.dp))
             }
 
             HorizontalDivider(thickness = 0.75.dp, color = tokens.hairlineBorder)
@@ -338,6 +398,14 @@ fun AiSaathiScreen(
                             }
                         },
                         onOpenProduct = onOpenProduct,
+                        onAddMissingPiece = { missingLabel ->
+                            val matchedCat = GarmentCategory.entries.firstOrNull {
+                                missingLabel.contains(it.label, ignoreCase = true) ||
+                                    missingLabel.contains(it.name, ignoreCase = true)
+                            }?.label
+                            onOpenAddGarment(matchedCat)
+                        },
+                        onOpenDiscover = onOpenDiscover,
                         onRetry = {
                             if (!isStreaming) viewModel.retryLastAiMessage()
                         },
@@ -419,7 +487,7 @@ fun AiSaathiScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Send to AI Saathi"
+                                contentDescription = "Send to Zari"
                             )
                         }
                     }
@@ -442,6 +510,8 @@ private fun ChatBubble(
     onSwapRequest: () -> Unit,
     onFollowUpClick: (String) -> Unit,
     onOpenProduct: (String) -> Unit,
+    onAddMissingPiece: (String) -> Unit,
+    onOpenDiscover: () -> Unit,
     onRetry: () -> Unit,
     onStop: () -> Unit
 ) {
@@ -492,19 +562,19 @@ private fun ChatBubble(
                             imageVector = Icons.Outlined.AutoAwesome,
                             contentDescription = null,
                             modifier = Modifier.size(15.dp),
-                            tint = if (message.isError) contentColor else tokens.cobaltAccent
+                            tint = if (message.isError) contentColor else tokens.zariGold
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = if (message.isError) {
-                                "AI SAATHI · CONNECTION NOTICE"
+                                "ZARI AI · CONNECTION NOTICE"
                             } else if (!message.occasionTag.isNullOrBlank()) {
-                                "AI SAATHI · ${message.occasionTag.uppercase()}"
+                                "ZARI AI · ${message.occasionTag.uppercase()}"
                             } else {
-                                "AI SAATHI · ATELIER"
+                                "ZARI AI · ATELIER"
                             },
                             style = EditorialEyebrowStyle,
-                            color = if (message.isError) contentColor else tokens.cobaltAccent,
+                            color = if (message.isError) contentColor else tokens.zariGold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -600,7 +670,7 @@ private fun ChatBubble(
                             onClick = {
                                 onSaveOutfit(
                                     SavedOutfit(
-                                        title = message.suggestedOutfitTitle ?: "AI Saathi Look",
+                                        title = message.suggestedOutfitTitle ?: "Zari Look",
                                         occasion = message.suggestedOccasion ?: message.occasionTag ?: "Styled",
                                         garmentIds = suggestedGarments.map { it.id },
                                         explanation = message.text.take(400),
@@ -670,6 +740,68 @@ private fun ChatBubble(
                         analysis = analysis,
                         onClick = { onOpenProduct(compareProduct.id) }
                     )
+                }
+            }
+
+            if (message.missingPieces.isNotEmpty() && !message.isError) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tokens.vermilionContainer.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
+                        .border(0.75.dp, tokens.vermilionCampaign.copy(alpha = 0.4f), MaterialTheme.shapes.medium)
+                        .padding(12.dp)
+                        .testTag("ai_missing_pieces_card"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "MISSING TO COMPLETE THIS LOOK",
+                        style = EditorialEyebrowStyle,
+                        color = tokens.vermilionCampaign
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        message.missingPieces.forEach { missing ->
+                            EditorialTagPill(
+                                text = missing,
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onAddMissingPiece(message.missingPieces.first()) },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.cobaltAccent),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("ai_bubble_add_missing_btn"),
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add to Closet", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenDiscover,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.zariGold),
+                            border = BorderStroke(0.75.dp, tokens.goldHairlineBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("ai_bubble_discover_btn"),
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Icon(Icons.Outlined.Explore, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Discover", maxLines = 1)
+                        }
+                    }
                 }
             }
 

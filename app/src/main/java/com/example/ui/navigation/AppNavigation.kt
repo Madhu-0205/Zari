@@ -75,7 +75,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.ai.StyleSaathiAiService
+import com.example.ai.ZariAiService
 import com.example.core.AppThemeMode
 import com.example.core.localizedCopy
 import com.example.data.preferences.AppPreferences
@@ -91,12 +91,14 @@ import com.example.ui.MainViewModel
 import com.example.ui.UiState
 import com.example.ui.components.EditorialErrorState
 import com.example.ui.components.EditorialSkeletonLoading
-import com.example.ui.components.StyleSaathiWordmark
+import com.example.ui.components.ZariWordmark
 import com.example.ui.screens.AddGarmentScreen
 import com.example.ui.screens.AiSaathiScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.GarmentDetailScreen
+import com.example.ui.screens.LookbookGalleryScreen
 import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.OutfitPreviewScreen
 import com.example.ui.screens.PlannerScreen
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProfileYouScreen
@@ -106,7 +108,7 @@ import com.example.ui.screens.WardrobeAnalyticsScreen
 import com.example.ui.screens.WardrobeScreen
 import com.example.ui.screens.WelcomeAuthScreen
 import com.example.ui.theme.LocalAtelierTokens
-import com.example.ui.theme.StyleSaathiTheme
+import com.example.ui.theme.ZariTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -120,15 +122,24 @@ object AppRoutes {
     const val DISCOVER = "discover"
     const val YOU = "you"
 
-    const val ADD_GARMENT = "add_garment"
+    const val ADD_GARMENT = "add_garment?category={category}"
     const val GARMENT_DETAIL = "garment_detail/{garmentId}"
     const val STYLE_STUDIO = "style_studio"
     const val PLANNER = "planner"
     const val PRODUCT_DETAIL = "product_detail/{productId}"
     const val ANALYTICS = "analytics"
+    const val LOOKBOOK = "lookbook?spreadId={spreadId}"
+    const val OUTFIT_PREVIEW = "outfit_preview?outfitId={outfitId}"
 
+    fun addGarment(category: String? = null): String =
+        if (category.isNullOrBlank()) "add_garment"
+        else "add_garment?category=${android.net.Uri.encode(category)}"
     fun garmentDetail(id: String) = "garment_detail/$id"
     fun productDetail(id: String) = "product_detail/$id"
+    fun lookbook(spreadId: String? = null): String =
+        if (spreadId.isNullOrBlank()) "lookbook" else "lookbook?spreadId=$spreadId"
+    fun outfitPreview(outfitId: String? = null): String =
+        if (outfitId.isNullOrBlank()) "outfit_preview" else "outfit_preview?outfitId=${android.net.Uri.encode(outfitId)}"
 }
 
 private data class TopDestination(
@@ -140,7 +151,7 @@ private data class TopDestination(
 )
 
 @Composable
-fun StyleSaathiAppRoot() {
+fun ZariAppRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -161,7 +172,7 @@ fun StyleSaathiAppRoot() {
     var isBootstrappingAuth by remember { mutableStateOf(true) }
 
     val guestDataSource = remember { GuestWardrobeDataSource(context.applicationContext) }
-    val aiService = remember { StyleSaathiAiService() }
+    val aiService = remember { ZariAiService() }
 
     DisposableEffect(Unit) {
         val authListener = FirebaseAuth.AuthStateListener { auth ->
@@ -272,7 +283,7 @@ fun StyleSaathiAppRoot() {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val compactWidth = maxWidth < 360.dp
 
-        StyleSaathiTheme(
+        ZariTheme(
             darkTheme = darkTheme,
             language = prefs.language,
             reducedMotion = prefs.reducedMotion,
@@ -286,11 +297,11 @@ fun StyleSaathiAppRoot() {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            StyleSaathiWordmark()
+                            ZariWordmark()
                             Spacer(Modifier.height(22.dp))
                             CircularProgressIndicator(
                                 modifier = Modifier.size(28.dp),
-                                color = LocalAtelierTokens.current.cobaltAccent,
+                                color = LocalAtelierTokens.current.zariGold,
                                 strokeWidth = 2.5.dp
                             )
                             if (isMigratingGuest || pendingMigrationSnapshot != null) {
@@ -462,16 +473,16 @@ private fun MainAuthenticatedShell(
     }
 
     val navColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = tokens.cobaltAccent,
-        selectedTextColor = tokens.cobaltAccent,
-        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedIconColor = tokens.zariGold,
+        selectedTextColor = tokens.zariGold,
+        indicatorColor = tokens.zariGoldContainer,
         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
     val railColors = NavigationRailItemDefaults.colors(
-        selectedIconColor = tokens.cobaltAccent,
-        selectedTextColor = tokens.cobaltAccent,
-        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedIconColor = tokens.zariGold,
+        selectedTextColor = tokens.zariGold,
+        indicatorColor = tokens.zariGoldContainer,
         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -484,7 +495,7 @@ private fun MainAuthenticatedShell(
             bottomBar = {
                 if (showTopChrome && !useNavRail) {
                     Column {
-                        HorizontalDivider(thickness = 0.75.dp, color = tokens.hairlineBorder)
+                        HorizontalDivider(thickness = 0.75.dp, color = tokens.goldHairlineBorder)
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 0.dp
@@ -573,20 +584,26 @@ private fun MainAuthenticatedShell(
                             viewModel = viewModel,
                             onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) },
                             onOpenPlanner = { navController.navigate(AppRoutes.PLANNER) },
-                            onOpenAddGarment = { navController.navigate(AppRoutes.ADD_GARMENT) },
+                            onOpenAddGarment = { navController.navigate(AppRoutes.addGarment()) },
                             onOpenAiSaathi = { navigateTop(AppRoutes.AI_SAATHI) },
                             onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) },
-                            onOpenWardrobe = { navigateTop(AppRoutes.WARDROBE) }
+                            onOpenWardrobe = { navigateTop(AppRoutes.WARDROBE) },
+                            onOpenLookbook = { spreadId -> navController.navigate(AppRoutes.lookbook(spreadId)) },
+                            onOpenOutfitPreview = { navController.navigate(AppRoutes.outfitPreview()) }
                         )
                     }
 
                     composable(AppRoutes.WARDROBE) {
                         WardrobeScreen(
                             viewModel = viewModel,
-                            onOpenAddGarment = { navController.navigate(AppRoutes.ADD_GARMENT) },
+                            onOpenAddGarment = { navController.navigate(AppRoutes.addGarment()) },
                             onOpenGarmentDetail = { id -> navController.navigate(AppRoutes.garmentDetail(id)) },
                             onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) },
-                            onOpenAnalytics = { navController.navigate(AppRoutes.ANALYTICS) }
+                            onOpenAnalytics = { navController.navigate(AppRoutes.ANALYTICS) },
+                            onOpenAddWithCategory = { category -> navController.navigate(AppRoutes.addGarment(category)) },
+                            onOpenAiSaathi = { navigateTop(AppRoutes.AI_SAATHI) },
+                            onOpenDiscover = { navigateTop(AppRoutes.DISCOVER) },
+                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) }
                         )
                     }
 
@@ -595,7 +612,9 @@ private fun MainAuthenticatedShell(
                             viewModel = viewModel,
                             onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) },
                             onOpenWardrobe = { navigateTop(AppRoutes.WARDROBE) },
-                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) }
+                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) },
+                            onOpenAddGarment = { category -> navController.navigate(AppRoutes.addGarment(category)) },
+                            onOpenDiscover = { navigateTop(AppRoutes.DISCOVER) }
                         )
                     }
 
@@ -603,7 +622,9 @@ private fun MainAuthenticatedShell(
                         DiscoverScreen(
                             viewModel = viewModel,
                             onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) },
-                            onOpenWishlist = { navigateTop(AppRoutes.YOU) }
+                            onOpenWishlist = { navigateTop(AppRoutes.YOU) },
+                            onOpenLookbook = { spreadId -> navController.navigate(AppRoutes.lookbook(spreadId)) },
+                            onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) }
                         )
                     }
 
@@ -613,15 +634,28 @@ private fun MainAuthenticatedShell(
                             onOpenAnalytics = { navController.navigate(AppRoutes.ANALYTICS) },
                             onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) },
                             onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) },
+                            onOpenLookbook = { spreadId -> navController.navigate(AppRoutes.lookbook(spreadId)) },
+                            onOpenOutfitPreview = { oid -> navController.navigate(AppRoutes.outfitPreview(oid)) },
                             onLinkGoogleAccount = onLinkGoogleAccount,
                             onSignOutRequested = onSignOutRequested
                         )
                     }
 
-                    composable(AppRoutes.ADD_GARMENT) {
+                    composable(
+                        route = AppRoutes.ADD_GARMENT,
+                        arguments = listOf(
+                            navArgument("category") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
+                        )
+                    ) { backStack ->
+                        val initialCat = backStack.arguments?.getString("category")
                         AddGarmentScreen(
                             viewModel = viewModel,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            initialCategory = initialCat
                         )
                     }
 
@@ -643,14 +677,19 @@ private fun MainAuthenticatedShell(
                             viewModel = viewModel,
                             onBack = { navController.popBackStack() },
                             onOpenPlanner = { navController.navigate(AppRoutes.PLANNER) },
-                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) }
+                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) },
+                            onOpenAddGarment = { category -> navController.navigate(AppRoutes.addGarment(category)) },
+                            onOpenOutfitPreview = { navController.navigate(AppRoutes.outfitPreview()) }
                         )
                     }
 
                     composable(AppRoutes.PLANNER) {
                         PlannerScreen(
                             viewModel = viewModel,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) },
+                            onOpenOutfitPreview = { navController.navigate(AppRoutes.outfitPreview()) },
+                            onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) }
                         )
                     }
 
@@ -671,6 +710,55 @@ private fun MainAuthenticatedShell(
                             viewModel = viewModel,
                             onBack = { navController.popBackStack() },
                             onOpenGarment = { id -> navController.navigate(AppRoutes.garmentDetail(id)) }
+                        )
+                    }
+
+                    composable(
+                        route = AppRoutes.LOOKBOOK,
+                        arguments = listOf(
+                            navArgument("spreadId") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
+                        )
+                    ) { backStack ->
+                        val spreadId = backStack.arguments?.getString("spreadId")
+                        LookbookGalleryScreen(
+                            initialSpreadId = spreadId,
+                            onBack = { navController.popBackStack() },
+                            onOpenProduct = { id -> navController.navigate(AppRoutes.productDetail(id)) },
+                            onOpenDiscoverCollection = { collectionId ->
+                                viewModel.clearDiscoverFilters()
+                                viewModel.updateDiscoverFilter { it.copy(collectionId = collectionId) }
+                                navigateTop(AppRoutes.DISCOVER)
+                            },
+                            onOpenAiWithOccasion = { occasion ->
+                                viewModel.selectAiOccasion(occasion)
+                                navigateTop(AppRoutes.AI_SAATHI)
+                            }
+                        )
+                    }
+
+                    composable(
+                        route = AppRoutes.OUTFIT_PREVIEW,
+                        arguments = listOf(
+                            navArgument("outfitId") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
+                        )
+                    ) { backStack ->
+                        val outfitId = backStack.arguments?.getString("outfitId")
+                        OutfitPreviewScreen(
+                            outfitId = outfitId,
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            onOpenGarmentDetail = { gid -> navController.navigate(AppRoutes.garmentDetail(gid)) },
+                            onOpenProduct = { pid -> navController.navigate(AppRoutes.productDetail(pid)) },
+                            onOpenStyleStudio = { navController.navigate(AppRoutes.STYLE_STUDIO) },
+                            onOpenPlanner = { navController.navigate(AppRoutes.PLANNER) }
                         )
                     }
                 }

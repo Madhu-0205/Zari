@@ -41,10 +41,33 @@ fun writeExportJsonToCacheFile(context: Context, jsonContent: String): Uri {
     exportDir.listFiles()?.forEach { oldFile ->
         if (oldFile.isFile) oldFile.delete()
     }
-    val file = File(exportDir, "stylesaathi_export_${System.currentTimeMillis()}.json")
+    val file = File(exportDir, "zari_export_${System.currentTimeMillis()}.json")
     file.writeText(jsonContent, Charsets.UTF_8)
     return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 }
+
+fun writeLookbookSpreadImageToCache(
+    context: Context,
+    @androidx.annotation.DrawableRes drawableRes: Int,
+    spreadId: String
+): Uri? = runCatching {
+    val lookbookDir = File(context.cacheDir, "lookbook").apply { mkdirs() }
+    lookbookDir.listFiles()?.forEach { oldFile ->
+        if (oldFile.isFile) oldFile.delete()
+    }
+    val safeSlug = spreadId.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "spread" }
+    val outFile = File(lookbookDir, "zari_${safeSlug}_${System.currentTimeMillis()}.jpg")
+    val bitmap = android.graphics.BitmapFactory.decodeResource(context.resources, drawableRes)
+        ?: return null
+    try {
+        outFile.outputStream().use { stream ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, stream)
+        }
+    } finally {
+        bitmap.recycle()
+    }
+    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+}.getOrNull()
 
 fun deleteManagedGarmentImageIfOrphaned(
     context: Context,

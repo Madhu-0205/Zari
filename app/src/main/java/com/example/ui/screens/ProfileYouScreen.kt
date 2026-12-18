@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeleteForever
@@ -63,12 +65,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.core.AppLanguage
 import com.example.core.AppThemeMode
 import com.example.core.writeExportJsonToCacheFile
@@ -99,6 +104,8 @@ fun ProfileYouScreen(
     onOpenAnalytics: () -> Unit,
     onOpenStyleStudio: () -> Unit,
     onOpenProduct: (String) -> Unit,
+    onOpenLookbook: (String?) -> Unit = {},
+    onOpenOutfitPreview: (String) -> Unit = {},
     onLinkGoogleAccount: (onError: (String) -> Unit, onCancelled: () -> Unit) -> Unit = { _, _ -> },
     onSignOutRequested: () -> Unit
 ) {
@@ -124,13 +131,13 @@ fun ProfileYouScreen(
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var isLinkingGoogle by remember { mutableStateOf(false) }
 
-    val displayName = profile?.preferredName?.takeIf { it.isNotBlank() } ?: "StyleSaathi Member"
+    val displayName = profile?.preferredName?.takeIf { it.isNotBlank() } ?: "Zari Member"
     val initials = remember(displayName) {
         displayName.split(" ")
             .filter { it.isNotBlank() }
             .take(2)
             .joinToString("") { it.first().uppercaseChar().toString() }
-            .ifBlank { "S" }
+            .ifBlank { "Z" }
     }
 
     Box(
@@ -158,7 +165,7 @@ fun ProfileYouScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.large)
-                        .border(0.75.dp, tokens.hairlineBorder, MaterialTheme.shapes.large)
+                        .border(1.dp, tokens.goldHairlineBorder, MaterialTheme.shapes.large)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -171,8 +178,8 @@ fun ProfileYouScreen(
                             modifier = Modifier
                                 .size(50.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                .border(1.5.dp, tokens.cobaltAccent, CircleShape),
+                                .background(tokens.zariGoldContainer)
+                                .border(1.5.dp, tokens.zariGold, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -181,7 +188,7 @@ fun ProfileYouScreen(
                                     fontFamily = BodoniModaFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = tokens.onZariGoldContainer
                             )
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -379,6 +386,68 @@ fun ProfileYouScreen(
                         actionLabel = "Style Studio",
                         onActionClick = onOpenStyleStudio
                     )
+                    Surface(
+                        onClick = { onOpenLookbook(null) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(0.75.dp, tokens.goldHairlineBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_open_lookbook_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_lookbook_chanderi),
+                                contentDescription = "Zari Editorial Lookbook",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(width = 48.dp, height = 60.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(0.75.dp, tokens.goldHairlineBorder, RoundedCornerShape(8.dp))
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoStories,
+                                        contentDescription = null,
+                                        tint = tokens.zariGold,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "ARTISAN MONOGRAPH",
+                                        style = EditorialEyebrowStyle,
+                                        color = tokens.zariGold
+                                    )
+                                }
+                                Text(
+                                    text = "Open Editorial Lookbook Gallery",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Inspect 5 regional craft plates with zoom & share",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                contentDescription = "Open Editorial Lookbook Gallery",
+                                tint = tokens.zariGold
+                            )
+                        }
+                    }
                     if (outfits.isEmpty()) {
                         Surface(
                             onClick = onOpenStyleStudio,
@@ -415,6 +484,10 @@ fun ProfileYouScreen(
                                     outfit = outfit,
                                     garments = garments,
                                     onToggleFavorite = { viewModel.toggleOutfitFavorite(outfit) },
+                                    onPreviewOutfit = {
+                                        viewModel.openOutfitPreview(outfit)
+                                        onOpenOutfitPreview(outfit.id)
+                                    },
                                     onOpenInStudio = {
                                         viewModel.setStudioDraft(outfit.garmentIds, outfit.title, outfit.occasion)
                                         onOpenStyleStudio()
@@ -578,11 +651,11 @@ fun ProfileYouScreen(
                                             }
                                             val share = Intent(Intent.ACTION_SEND).apply {
                                                 type = "application/json"
-                                                putExtra(Intent.EXTRA_SUBJECT, "StyleSaathi Wardrobe Export")
+                                                putExtra(Intent.EXTRA_SUBJECT, "Zari Wardrobe Export")
                                                 putExtra(Intent.EXTRA_STREAM, exportUri)
                                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                             }
-                                            context.startActivity(Intent.createChooser(share, "Export StyleSaathi Data"))
+                                            context.startActivity(Intent.createChooser(share, "Export Zari Data"))
                                         }.onFailure { err ->
                                             viewModel.showBanner(err.localizedMessage ?: "Unable to launch export share sheet.")
                                         }
@@ -639,7 +712,7 @@ fun ProfileYouScreen(
         EditorialDialog(
             onDismissRequest = { showDeleteConfirm = false },
             eyebrow = "PERMANENT ACTION",
-            title = "Delete all StyleSaathi data?",
+            title = "Delete all Zari data?",
             useCampaignAccent = true,
             confirmAction = {
                 Button(
@@ -702,7 +775,7 @@ fun ProfileYouScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "• AI Saathi sends garment attributes or selected photos to Gemini only when you invoke styling or photo auto-tagging.",
+                text = "• Zari AI sends garment attributes or selected photos to Gemini only when you invoke styling or photo auto-tagging.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -781,6 +854,7 @@ private fun SavedLookbookCard(
     outfit: SavedOutfit,
     garments: List<Garment>,
     onToggleFavorite: () -> Unit,
+    onPreviewOutfit: () -> Unit,
     onOpenInStudio: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -835,12 +909,17 @@ private fun SavedLookbookCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(
+                onClick = onPreviewOutfit,
+                colors = ButtonDefaults.textButtonColors(contentColor = tokens.zariGold),
+                modifier = Modifier.testTag("profile_preview_outfit_${outfit.id}")
+            ) { Text("Preview", maxLines = 1) }
             TextButton(
                 onClick = onOpenInStudio,
                 colors = ButtonDefaults.textButtonColors(contentColor = tokens.cobaltAccent)
-            ) { Text("Edit in Studio") }
-            TextButton(onClick = onDelete) { Text("Remove", color = tokens.vermilionCampaign) }
+            ) { Text("Studio", maxLines = 1) }
+            TextButton(onClick = onDelete) { Text("Remove", color = tokens.vermilionCampaign, maxLines = 1) }
         }
     }
 }
@@ -888,7 +967,7 @@ private fun EditProfileMeasurementsDialog(
                 onClick = {
                     onSave(
                         (initial ?: UserProfile()).copy(
-                            preferredName = name.trim().ifBlank { "StyleSaathi Member" },
+                            preferredName = name.trim().ifBlank { "Zari Member" },
                             climateCity = city.trim().ifBlank { "Bengaluru" },
                             sizeTop = top.trim(),
                             sizeBottom = bottom.trim(),

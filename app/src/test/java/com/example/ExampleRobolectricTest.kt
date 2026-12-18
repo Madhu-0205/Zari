@@ -11,13 +11,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
-import com.example.ai.StyleSaathiAiService
+import com.example.ai.ZariAiService
 import com.example.data.preferences.UserPreferencesStore
 import com.example.data.repository.GuestWardrobeDataSource
 import com.example.ui.MainViewModel
 import com.example.ui.screens.TodayScreen
 import com.example.ui.screens.WelcomeAuthScreen
-import com.example.ui.theme.StyleSaathiTheme
+import com.example.ui.theme.ZariTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -34,17 +34,17 @@ class ExampleRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `app name matches StyleSaathi branding`() {
+    fun `app name matches Zari branding`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("StyleSaathi", appName)
+        assertEquals("Zari", appName)
     }
 
     @Test
     fun `welcome screen exposes Google Sign-In and Explore as Guest actions`() {
         var guestEntered = false
         composeRule.setContent {
-            StyleSaathiTheme {
+            ZariTheme {
                 WelcomeAuthScreen(
                     reducedMotion = true,
                     onAuthSuccess = {},
@@ -65,12 +65,12 @@ class ExampleRobolectricTest {
         val vm = MainViewModel(
             dataSource = GuestWardrobeDataSource(),
             prefsStore = UserPreferencesStore(context),
-            aiService = StyleSaathiAiService(),
+            aiService = ZariAiService(),
             currentUserId = "guest"
         )
 
         composeRule.setContent {
-            StyleSaathiTheme {
+            ZariTheme {
                 TodayScreen(
                     viewModel = vm,
                     onOpenStyleStudio = {},

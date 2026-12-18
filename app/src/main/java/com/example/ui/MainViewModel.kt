@@ -5,29 +5,44 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiChatMessage
+import com.example.ai.BlouseAiDesignRecommendation
 import com.example.ai.GarmentRecognitionResult
 import com.example.ai.StreamChunk
-import com.example.ai.StyleSaathiAiService
+import com.example.ai.ZariAiService
 import com.example.core.AppLanguage
 import com.example.core.AppThemeMode
+import com.example.data.model.BlouseAtelierSelection
 import com.example.data.model.CanonicalProduct
 import com.example.data.model.CatalogData
 import com.example.data.model.CatalogSort
 import com.example.data.model.FeedbackAction
+import com.example.data.model.FestiveCalendarCatalog
+import com.example.data.model.FestiveCalendarEvent
+import com.example.data.model.FestiveEventCategory
+import com.example.data.model.FestiveWardrobeSuggestion
 import com.example.data.model.Garment
 import com.example.data.model.GarmentCategory
+import com.example.data.model.RegionalSareeWeave
 import com.example.data.model.MarketplaceCategory
 import com.example.data.model.OutfitSource
 import com.example.data.model.PlannerEntry
 import com.example.data.model.SavedOutfit
 import com.example.data.model.SmartBuyAnalysis
+import com.example.data.model.TraditionOutfitData
+import com.example.data.model.TraditionRegionGroup
 import com.example.data.model.UserProfile
+import com.example.data.model.WearStyleCategory
 import com.example.data.model.WishlistEntry
 import com.example.data.preferences.AppPreferences
 import com.example.data.preferences.UserPreferencesStore
 import com.example.data.repository.WardrobeDataSource
+import com.example.domain.InspiredOutfitWardrobeMatch
+import com.example.domain.OutfitAccessoryPairingPlan
 import com.example.domain.OutfitEngine
+import com.example.domain.SustainabilityEngine
 import com.example.domain.WardrobeAnalyticsSummary
+import com.example.domain.WardrobeEcoProfile
+import com.example.domain.WardrobeGapReport
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -63,9 +78,17 @@ sealed interface RecognitionUiState {
     data class Failed(val message: String) : RecognitionUiState
 }
 
+sealed interface BlouseAiUiState {
+    data object Idle : BlouseAiUiState
+    data object Generating : BlouseAiUiState
+    data class Success(val recommendation: BlouseAiDesignRecommendation) : BlouseAiUiState
+    data class Error(val message: String) : BlouseAiUiState
+}
+
 data class DiscoverFilterState(
     val query: String = "",
     val category: MarketplaceCategory = MarketplaceCategory.ALL,
+    val traditionGroup: TraditionRegionGroup = TraditionRegionGroup.ALL,
     val collectionId: String? = null,
     val aesthetic: String? = null,
     val brand: String? = null,
@@ -81,7 +104,7 @@ data class DiscoverFilterState(
 class MainViewModel(
     private val dataSource: WardrobeDataSource,
     private val prefsStore: UserPreferencesStore,
-    private val aiService: StyleSaathiAiService,
+    private val aiService: ZariAiService,
     val currentUserId: String
 ) : ViewModel() {
 
@@ -132,6 +155,74 @@ class MainViewModel(
             OutfitEngine.computeAnalytics(emptyList())
         )
 
+    val wardrobeEcoProfile: StateFlow<WardrobeEcoProfile> = garmentsState
+        .map { ui ->
+            val garments = (ui as? UiState.Success)?.data.orEmpty()
+            SustainabilityEngine.computeWardrobeEcoProfile(garments)
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            SustainabilityEngine.computeWardrobeEcoProfile(emptyList())
+        )
+
+    val wardrobeGapReport: StateFlow<WardrobeGapReport> = garmentsState
+        .map { ui ->
+            val garments = (ui as? UiState.Success)?.data.orEmpty()
+            OutfitEngine.computeWardrobeGaps(garments)
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            OutfitEngine.computeWardrobeGaps(emptyList())
+        )
+
+    private val _customFestiveEvents = MutableStateFlow<List<FestiveCalendarEvent>>(emptyList())
+
+    val festiveEvents: StateFlow<List<FestiveCalendarEvent>> = _customFestiveEvents
+        .map { custom ->
+            (FestiveCalendarCatalog.upcomingEvents() + custom)
+                .distinctBy { it.id }
+                .sortedBy { it.dateKey }
+        }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            FestiveCalendarCatalog.upcomingEvents()
+        )
+
+    val festiveSuggestions: StateFlow<List<FestiveWardrobeSuggestion>> = combine(
+        festiveEvents,
+        garmentsState
+    ) { events, garmentsUi ->
+        val garments = (garmentsUi as? UiState.Success)?.data.orEmpty()
+        OutfitEngine.buildFestiveSuggestions(events, garments)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            emptyList()
+        )
+
+    val accessoryPairingPlans: StateFlow<List<OutfitAccessoryPairingPlan>> = combine(
+        outfitsState,
+        dailyRecommendations,
+        garmentsState
+    ) { outfitsUi, daily, garmentsUi ->
+        val saved = (outfitsUi as? UiState.Success)?.data.orEmpty()
+        val garments = (garmentsUi as? UiState.Success)?.data.orEmpty()
+        OutfitEngine.buildAccessoryPairingPlans(
+            savedOutfits = saved,
+            dailyRecommendations = daily,
+            wardrobe = garments
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     private val _selectedTodayIndex = MutableStateFlow(0)
     val selectedTodayIndex: StateFlow<Int> = _selectedTodayIndex.asStateFlow()
 
@@ -140,6 +231,11 @@ class MainViewModel(
 
     private val _recognitionState = MutableStateFlow<RecognitionUiState>(RecognitionUiState.Idle)
     val recognitionState: StateFlow<RecognitionUiState> = _recognitionState.asStateFlow()
+
+    private val _blouseAiState = MutableStateFlow<BlouseAiUiState>(BlouseAiUiState.Idle)
+    val blouseAiState: StateFlow<BlouseAiUiState> = _blouseAiState.asStateFlow()
+
+    private var activeBlouseAiJob: Job? = null
 
     private val _selectedAiOccasion = MutableStateFlow("All")
     val selectedAiOccasion: StateFlow<String> = _selectedAiOccasion.asStateFlow()
@@ -157,10 +253,10 @@ class MainViewModel(
     private var lastUserOccasion: String? = null
 
     private fun initialAiWelcomeMessage(): AiChatMessage = AiChatMessage(
-        id = "welcome_saathi",
+        id = "welcome_zari",
         isUser = false,
-        text = "Namaste! I am AI Saathi, your personal Indian & contemporary stylist. Pick an occasion focus above or ask how to pair kurta, bandhgala, saree, western tailoring, and fusion layers—every look uses clean pieces you own.",
-        suggestedFollowUps = listOf("Office look today", "Festive puja kurta edit", "Indo-Western evening")
+        text = "Namaste! I am Zari, your Indian-first personal luxury stylist. Pick an occasion above or ask me to build outfits from your dresses, kurtas, tops, bottoms, footwear & accessories—and spot any missing pieces.",
+        suggestedFollowUps = listOf("Today's festive look", "What is missing in my wardrobe?", "Festive puja kurta edit")
     )
 
     private val _studioDraftIds = MutableStateFlow<List<String>>(emptyList())
@@ -171,6 +267,9 @@ class MainViewModel(
 
     private val _studioDraftOccasion = MutableStateFlow<String?>(null)
     val studioDraftOccasion: StateFlow<String?> = _studioDraftOccasion.asStateFlow()
+
+    private val _previewOutfitDraft = MutableStateFlow<SavedOutfit?>(null)
+    val previewOutfitDraft: StateFlow<SavedOutfit?> = _previewOutfitDraft.asStateFlow()
 
     private val _discoverFilter = MutableStateFlow(DiscoverFilterState())
     val discoverFilter: StateFlow<DiscoverFilterState> = _discoverFilter.asStateFlow()
@@ -221,11 +320,49 @@ class MainViewModel(
                     CatalogSort.PRICE_HIGH_LOW -> list.sortedByDescending {
                         it.product.variants.firstOrNull()?.lowestPriceOffer?.totalPayableInr ?: 0L
                     }
+                    CatalogSort.ECO_RATING_HIGH_LOW -> list.sortedByDescending {
+                        SustainabilityEngine.evaluateProduct(it.product).score
+                    }
                 }
             }
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val inspiredTraditionOutfits: StateFlow<List<InspiredOutfitWardrobeMatch>> = combine(
+        garmentsState,
+        _discoverFilter
+    ) { garmentsUi, filter ->
+        val garments = (garmentsUi as? UiState.Success)?.data.orEmpty()
+        val q = filter.query.trim().lowercase()
+        TraditionOutfitData.outfits
+            .filter { outfit ->
+                val matchesRegion = filter.traditionGroup == TraditionRegionGroup.ALL ||
+                    outfit.regionGroup == filter.traditionGroup
+                val matchesQuery = q.isBlank() ||
+                    outfit.title.contains(q, ignoreCase = true) ||
+                    outfit.traditionTag.contains(q, ignoreCase = true) ||
+                    outfit.regionGroup.label.contains(q, ignoreCase = true) ||
+                    outfit.occasion.contains(q, ignoreCase = true) ||
+                    outfit.creatorAttribution.contains(q, ignoreCase = true) ||
+                    outfit.vibeSummary.contains(q, ignoreCase = true) ||
+                    outfit.wearStyle.label.contains(q, ignoreCase = true) ||
+                    outfit.searchKeywords.any { it.contains(q, ignoreCase = true) } ||
+                    outfit.pieces.any {
+                        it.itemName.contains(q, ignoreCase = true) ||
+                            it.roleLabel.contains(q, ignoreCase = true) ||
+                            it.category.label.contains(q, ignoreCase = true)
+                    }
+                matchesRegion && matchesQuery
+            }
+            .map { outfit -> OutfitEngine.matchInspiredOutfitToWardrobe(outfit, garments) }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            TraditionOutfitData.outfits.map { OutfitEngine.matchInspiredOutfitToWardrobe(it, emptyList()) }
+        )
 
     private fun <T> Flow<T>.toUiState(errorFallback: String): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
@@ -566,6 +703,14 @@ class MainViewModel(
         _studioDraftOccasion.value = null
     }
 
+    fun openOutfitPreview(outfit: SavedOutfit) {
+        _previewOutfitDraft.value = outfit
+    }
+
+    fun clearOutfitPreview() {
+        _previewOutfitDraft.value = null
+    }
+
     // --- Planner ---
     fun savePlannerEntry(entry: PlannerEntry, onSaved: () -> Unit = {}) {
         viewModelScope.launch {
@@ -591,6 +736,181 @@ class MainViewModel(
         viewModelScope.launch {
             dataSource.deletePlannerEntry(currentUserId, entryId)
                 .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Could not remove planner entry." }
+        }
+    }
+
+    fun scheduleFestiveSuggestion(
+        suggestion: FestiveWardrobeSuggestion,
+        onScheduled: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val event = suggestion.event
+            val existingEntries = (plannerState.value as? UiState.Success)?.data.orEmpty()
+            val matchingExisting = existingEntries.firstOrNull {
+                it.dateKey == event.dateKey &&
+                    (it.outfitId == suggestion.curatedOutfit.id || it.outfitTitle == suggestion.curatedTitle)
+            }
+            val occasionLabel = when (event.category) {
+                FestiveEventCategory.WEDDING_FUNCTION -> "Wedding · ${event.title}"
+                FestiveEventCategory.CULTURAL_FESTIVAL -> "Festival · ${event.title}"
+            }.take(80)
+            val noteText = buildString {
+                append(event.dressCodeLabel)
+                if (suggestion.matchedGarments.isNotEmpty()) {
+                    append(" · ${suggestion.readinessPercent}% closet ready")
+                }
+                if (event.stylingTip.isNotBlank()) {
+                    append(" · ${event.stylingTip}")
+                }
+            }.take(300)
+
+            val entry = (matchingExisting ?: PlannerEntry()).copy(
+                dateKey = event.dateKey,
+                occasion = occasionLabel,
+                outfitId = suggestion.curatedOutfit.id,
+                outfitTitle = suggestion.curatedTitle,
+                garmentIds = suggestion.curatedOutfit.garmentIds,
+                notes = noteText
+            )
+            dataSource.savePlannerEntry(currentUserId, entry)
+                .onSuccess {
+                    _statusBanner.value = "Scheduled \"${suggestion.curatedTitle}\" for ${event.title} (${event.monthDayLabel})."
+                    onScheduled()
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Could not schedule festive look."
+                }
+        }
+    }
+
+    fun scheduleCustomWeddingSuite(
+        weddingTitle: String,
+        weddingDateKey: String,
+        onScheduled: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val suiteEvents = FestiveCalendarCatalog.buildCustomWeddingSuiteEvents(weddingTitle, weddingDateKey)
+            _customFestiveEvents.update { current ->
+                (current + suiteEvents).distinctBy { it.id }
+            }
+            val garments = (garmentsState.value as? UiState.Success)?.data.orEmpty()
+            var savedCount = 0
+            suiteEvents.forEach { event ->
+                val suggestion = OutfitEngine.suggestWardrobeForFestiveEvent(event, garments)
+                val entry = PlannerEntry(
+                    dateKey = event.dateKey,
+                    occasion = "Wedding · ${event.title}".take(80),
+                    outfitId = suggestion.curatedOutfit.id,
+                    outfitTitle = suggestion.curatedTitle,
+                    garmentIds = suggestion.curatedOutfit.garmentIds,
+                    notes = "${event.dressCodeLabel} · ${event.stylingTip}".take(300)
+                )
+                if (dataSource.savePlannerEntry(currentUserId, entry).isSuccess) {
+                    savedCount++
+                }
+            }
+            _statusBanner.value = "Planned $savedCount Indian wedding functions for $weddingTitle with curated looks."
+            onScheduled()
+        }
+    }
+
+    fun scheduleCustomFestival(
+        festivalTitle: String,
+        festivalDateKey: String,
+        category: FestiveEventCategory = FestiveEventCategory.CULTURAL_FESTIVAL,
+        onScheduled: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val parsed = runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(festivalDateKey) }.getOrNull()
+            val shortLabel = if (parsed != null) SimpleDateFormat("dd MMM", Locale.US).format(parsed) else festivalDateKey
+            val cleanTitle = festivalTitle.trim().ifBlank { "Cultural Celebration" }
+            val customEvent = FestiveCalendarEvent(
+                id = "custom_fest_${System.currentTimeMillis()}",
+                title = cleanTitle,
+                subtitle = "Custom scheduled Indian celebration",
+                category = category,
+                dateKey = festivalDateKey,
+                monthDayLabel = shortLabel,
+                regionOrTradition = "Indian Heritage Celebration",
+                dressCodeLabel = "Handloom Silk, Zari & Artisan Craft",
+                craftSuggestion = "Chanderi Kurta or Structured Bandhgala with Heritage Footwear",
+                recommendedColors = listOf("Warm Ivory" to 0xFFF7F5F0L, "Zari Gold" to 0xFFC8A24CL),
+                preferredWearStyle = WearStyleCategory.ETHNIC,
+                keywordHints = listOf("kurta", "bandhgala", "festive", "puja", "saree", "jhumka", "mojri", "chanderi"),
+                suggestedProductIds = listOf("prod_chanderi_kurta", "prod_kundan_jhumka", "prod_zari_potli"),
+                stylingTip = "Pair heirloom weaves with warm antique gold accents and comfortable artisan footwear."
+            )
+            _customFestiveEvents.update { current -> (current + customEvent).distinctBy { it.id } }
+            val garments = (garmentsState.value as? UiState.Success)?.data.orEmpty()
+            val suggestion = OutfitEngine.suggestWardrobeForFestiveEvent(customEvent, garments)
+            val entry = PlannerEntry(
+                dateKey = customEvent.dateKey,
+                occasion = if (category == FestiveEventCategory.WEDDING_FUNCTION) "Wedding · $cleanTitle" else "Festival · $cleanTitle",
+                outfitId = suggestion.curatedOutfit.id,
+                outfitTitle = suggestion.curatedTitle,
+                garmentIds = suggestion.curatedOutfit.garmentIds,
+                notes = "${customEvent.dressCodeLabel} · ${suggestion.readinessPercent}% closet ready".take(300)
+            )
+            dataSource.savePlannerEntry(currentUserId, entry)
+                .onSuccess {
+                    _statusBanner.value = "Scheduled $cleanTitle ($shortLabel) with curated look."
+                    onScheduled()
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Could not schedule festival."
+                }
+        }
+    }
+
+    fun copyInspiredOutfitToLookbook(
+        match: InspiredOutfitWardrobeMatch,
+        onCopied: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val outfit = match.outfit
+            val matchedIds = match.matchedGarmentsByRole.values.map { it.id }.distinct()
+            val missingSummary = if (match.missingPieces.isEmpty()) {
+                "100% ready from your wardrobe."
+            } else {
+                "Missing: ${match.missingPieces.joinToString(", ") { "${it.roleLabel} (${it.category.label})" }}."
+            }
+            val explanation = "${outfit.vibeSummary} $missingSummary".trim().take(500)
+            val toSave = SavedOutfit(
+                title = outfit.title,
+                occasion = "${outfit.traditionTag} · ${outfit.occasion}".take(50),
+                garmentIds = matchedIds,
+                explanation = explanation,
+                styleNotes = "Copied Look · ${outfit.creatorAttribution}".take(300),
+                source = OutfitSource.STYLE_STUDIO.wireValue
+            )
+            dataSource.saveOutfit(currentUserId, toSave)
+                .onSuccess {
+                    val sig = matchedIds.sorted().joinToString("+").ifBlank { outfit.id }
+                    dataSource.recordFeedback(currentUserId, sig, FeedbackAction.SAVED, outfit.occasion)
+                    _statusBanner.value = if (match.missingPieces.isEmpty()) {
+                        "Copied \"${outfit.title}\" to your Lookbook (${matchedIds.size} wardrobe pieces matched)."
+                    } else {
+                        "Copied \"${outfit.title}\" to Lookbook (${matchedIds.size}/${outfit.pieces.size} matched · Missing: ${match.missingPieces.joinToString { it.category.label }})."
+                    }
+                    onCopied()
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Unable to copy outfit."
+                }
+        }
+    }
+
+    fun copyInspiredOutfitToStudio(match: InspiredOutfitWardrobeMatch) {
+        val matchedIds = match.matchedGarmentsByRole.values.map { it.id }.distinct()
+        setStudioDraft(
+            garmentIds = matchedIds,
+            title = match.outfit.title,
+            occasion = match.outfit.occasion
+        )
+        _statusBanner.value = if (match.missingPieces.isEmpty()) {
+            "Loaded \"${match.outfit.title}\" into Style Studio."
+        } else {
+            "Loaded ${matchedIds.size} owned piece(s) into Studio · Missing: ${match.missingPieces.joinToString { it.category.label }}."
         }
     }
 
@@ -666,6 +986,82 @@ class MainViewModel(
     // --- AI Garment Recognition ---
     fun resetRecognition() {
         _recognitionState.value = RecognitionUiState.Idle
+    }
+
+    fun resetBlouseAiState() {
+        activeBlouseAiJob?.cancel()
+        activeBlouseAiJob = null
+        _blouseAiState.value = BlouseAiUiState.Idle
+    }
+
+    fun generateAiBlouseMatch(
+        weave: RegionalSareeWeave,
+        occasion: String,
+        userRequest: String = "",
+        ownedSareeName: String? = null,
+        onRecommendationReady: (BlouseAiDesignRecommendation) -> Unit = {}
+    ) {
+        activeBlouseAiJob?.cancel()
+        val profile = (profileState.value as? UiState.Success)?.data
+        val city = profile?.climateCity?.takeIf { it.isNotBlank() } ?: "Bengaluru"
+        _blouseAiState.value = BlouseAiUiState.Generating
+        activeBlouseAiJob = viewModelScope.launch {
+            try {
+                val recommendation = aiService.generateBlouseCustomization(
+                    weave = weave,
+                    occasion = occasion,
+                    climateCity = city,
+                    userRequest = userRequest,
+                    ownedSareeName = ownedSareeName
+                )
+                _blouseAiState.value = BlouseAiUiState.Success(recommendation)
+                onRecommendationReady(recommendation)
+            } catch (e: TimeoutCancellationException) {
+                Log.w(TAG, "Blouse AI match timed out", e)
+                _blouseAiState.value = BlouseAiUiState.Error(
+                    "Zari AI timed out while matching fabrics and borders. Please check your connection and retry."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Blouse AI customization failed", e)
+                val reason = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "network or App Check error"
+                _blouseAiState.value = BlouseAiUiState.Error(
+                    "Unable to generate AI blouse pairing ($reason). Tap Retry to try again."
+                )
+            }
+        }
+    }
+
+    fun saveCustomBlouseToWardrobe(
+        selection: BlouseAtelierSelection,
+        aiTitle: String? = null,
+        aiCareTip: String? = null,
+        onSaved: (String) -> Unit = {}
+    ) {
+        val garmentName = aiTitle?.takeIf { it.isNotBlank() }
+            ?: "${selection.color.name} ${selection.fabric.name} Blouse"
+        val customBlouse = Garment(
+            name = garmentName.take(80),
+            category = GarmentCategory.ETHNIC.label,
+            subcategory = "Handloom Blouse · ${selection.cut.label}".take(40),
+            color = selection.color.name,
+            colorHex = selection.color.hex,
+            fabric = "${selection.fabric.name} · ${selection.border.name}".take(60),
+            pattern = "${selection.embroidery.name} (${selection.weave.name})".take(60),
+            fit = selection.cut.sleeveLabel,
+            occasions = listOf("Wedding", "Festive", "Ethnic", "Puja"),
+            seasons = listOf("All-Season", "Festive"),
+            brand = "Zari Bespoke Atelier (${selection.fabric.weaveOrigin})".take(60),
+            priceInr = selection.estimatedCostInr,
+            condition = "Bespoke",
+            careInstructions = aiCareTip?.take(200)
+                ?: "Pre-washed mulmul lining · Gentle handloom steam & dry clean"
+        )
+        addGarment(customBlouse) { id ->
+            _statusBanner.value = "Saved bespoke blouse \"$garmentName\" to your Zari wardrobe."
+            onSaved(id)
+        }
     }
 
     fun analyzeGarmentBitmap(bitmap: Bitmap) {
@@ -763,10 +1159,10 @@ class MainViewModel(
                     }
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.w(TAG, "AI Saathi streaming timed out", e)
+                Log.w(TAG, "Zari AI streaming timed out", e)
                 updateAssistantMessage(
                     messageId = assistantMsgId,
-                    rawText = "AI Saathi timed out while waiting for Gemini. Check your connection and tap Retry Request.",
+                    rawText = "Zari AI timed out while waiting for Gemini. Check your connection and tap Retry Request.",
                     garments = garments,
                     profile = profile,
                     isFinal = true,
@@ -782,11 +1178,11 @@ class MainViewModel(
                 }
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI Saathi chat failed", e)
+                Log.e(TAG, "Zari AI chat failed", e)
                 val reason = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "network or App Check error"
                 updateAssistantMessage(
                     messageId = assistantMsgId,
-                    rawText = "AI Saathi could not connect to Gemini ($reason). Please check your connection and tap Retry Request.",
+                    rawText = "Zari AI could not connect to Gemini ($reason). Please check your connection and tap Retry Request.",
                     garments = garments,
                     profile = profile,
                     isFinal = true,
@@ -811,11 +1207,12 @@ class MainViewModel(
         val lines = rawText.lines()
 
         val outfitLine = if (!isError) lines.lastOrNull { it.trim().startsWith("OUTFIT_IDS:") } else null
+        val missingLine = if (!isError) lines.lastOrNull { it.trim().startsWith("MISSING_PIECES:") } else null
         val compareLine = if (!isError) lines.lastOrNull { it.trim().startsWith("COMPARE_PRODUCT:") } else null
         val followUpsLine = if (!isError) lines.lastOrNull { it.trim().startsWith("FOLLOW_UPS:") } else null
 
         val cleanText = lines.filterNot {
-            it == outfitLine || it == compareLine || it == followUpsLine
+            it == outfitLine || it == missingLine || it == compareLine || it == followUpsLine
         }.joinToString("\n").trim()
 
         var parsedIds = emptyList<String>()
@@ -852,6 +1249,14 @@ class MainViewModel(
             }
         }
 
+        val parsedMissing = missingLine?.trim()
+            ?.removePrefix("MISSING_PIECES:")
+            ?.split(";")
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() && !it.equals("None", ignoreCase = true) }
+            ?.take(6)
+            .orEmpty()
+
         val parsedCompareId = compareLine?.trim()
             ?.removePrefix("COMPARE_PRODUCT:")
             ?.trim()
@@ -865,7 +1270,7 @@ class MainViewModel(
             ?.take(3)
             .orEmpty()
             .ifEmpty {
-                if (isFinal && !isError) listOf("Make it more formal", "Replace the footwear", "Adapt for travel")
+                if (isFinal && !isError) listOf("Make it more festive", "What is missing in my wardrobe?", "Swap footwear")
                 else emptyList()
             }
 
@@ -878,6 +1283,7 @@ class MainViewModel(
                         suggestedOutfitTitle = parsedTitle,
                         suggestedOccasion = parsedOccasion,
                         compareProductId = parsedCompareId,
+                        missingPieces = parsedMissing,
                         suggestedFollowUps = parsedFollowUps,
                         isError = isError
                     )
