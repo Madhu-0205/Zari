@@ -19,7 +19,8 @@ data class AppPreferences(
     val aiPhotoConsent: Boolean = false,
     val dailyReminderEnabled: Boolean = true,
     val priceAlertEnabled: Boolean = true,
-    val guestModeActive: Boolean = false
+    val guestModeActive: Boolean = false,
+    val privacyScreenShield: Boolean = false
 )
 
 class UserPreferencesStore(private val context: Context) {
@@ -32,6 +33,7 @@ class UserPreferencesStore(private val context: Context) {
         val DAILY_REMINDER = booleanPreferencesKey("daily_reminder")
         val PRICE_ALERT = booleanPreferencesKey("price_alert")
         val GUEST_MODE = booleanPreferencesKey("guest_mode")
+        val PRIVACY_SCREEN_SHIELD = booleanPreferencesKey("privacy_screen_shield")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -42,7 +44,8 @@ class UserPreferencesStore(private val context: Context) {
             aiPhotoConsent = prefs[Keys.AI_PHOTO_CONSENT] ?: false,
             dailyReminderEnabled = prefs[Keys.DAILY_REMINDER] ?: true,
             priceAlertEnabled = prefs[Keys.PRICE_ALERT] ?: true,
-            guestModeActive = prefs[Keys.GUEST_MODE] ?: false
+            guestModeActive = prefs[Keys.GUEST_MODE] ?: false,
+            privacyScreenShield = prefs[Keys.PRIVACY_SCREEN_SHIELD] ?: false
         )
     }
 
@@ -72,6 +75,10 @@ class UserPreferencesStore(private val context: Context) {
 
     suspend fun setGuestMode(active: Boolean) {
         context.dataStore.edit { it[Keys.GUEST_MODE] = active }
+    }
+
+    suspend fun setPrivacyScreenShield(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRIVACY_SCREEN_SHIELD] = enabled }
     }
 
     suspend fun clearAll() {

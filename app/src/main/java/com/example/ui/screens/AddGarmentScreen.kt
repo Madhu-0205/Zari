@@ -56,6 +56,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -343,6 +344,12 @@ fun AddGarmentScreen(
         }
     }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingCaptureFile?.delete()
+        }
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -350,7 +357,12 @@ fun AddGarmentScreen(
             scope.launch {
                 isProcessingPhoto = true
                 val saved = withContext(Dispatchers.IO) { copyAndCompressImageToInternal(context, uri) }
-                imageUri = saved ?: uri
+                if (saved != null) {
+                    imageUri = saved
+                    permissionNotice = null
+                } else {
+                    permissionNotice = "Unable to safely process selected photo. Please try another image."
+                }
                 isProcessingPhoto = false
                 viewModel.resetRecognition()
             }
@@ -369,12 +381,15 @@ fun AddGarmentScreen(
                 isProcessingPhoto = true
                 val saved = withContext(Dispatchers.IO) {
                     val compressed = copyAndCompressImageToInternal(context, capture)
-                    if (compressed != null) {
-                        tempFile?.delete()
-                    }
+                    tempFile?.delete()
                     compressed
                 }
-                imageUri = saved ?: capture
+                if (saved != null) {
+                    imageUri = saved
+                    permissionNotice = null
+                } else {
+                    permissionNotice = "Unable to safely process captured photo. Please try again."
+                }
                 isProcessingPhoto = false
                 viewModel.resetRecognition()
             }

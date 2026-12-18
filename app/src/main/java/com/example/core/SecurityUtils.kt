@@ -3,22 +3,57 @@ package com.example.core
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.example.BuildConfig
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.File
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+
+private val IPV4_REGEX = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
+private val PROMPT_DIRECTIVE_REGEX = Regex(
+    "\\b(OUTFIT_IDS|MISSING_PIECES|COMPARE_PRODUCT|FOLLOW_UPS|SYSTEM|INSTRUCTIONS)\\s*:",
+    RegexOption.IGNORE_CASE
+)
 
 fun isSafeExternalHttpsUrl(rawUrl: String): Boolean {
     val trimmed = rawUrl.trim()
-    if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+    if (trimmed.isEmpty() || trimmed.length > 2048 || trimmed.any { it.isWhitespace() }) return false
     val uri = Uri.parse(trimmed)
-    return uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    if (!uri.userInfo.isNullOrEmpty()) return false
+    val host = uri.host?.trim()?.lowercase() ?: return false
+    if (host.isEmpty() || host.startsWith(".") || host.endsWith(".") || host.startsWith("-")) return false
+    if (host == "localhost" || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) {
+        return false
+    }
+    if (host.contains(":") || host.startsWith("[")) return false
+    val ipMatch = IPV4_REGEX.matchEntire(host)
+    if (ipMatch != null) {
+        val octets = ipMatch.groupValues.drop(1).mapNotNull { it.toIntOrNull() }
+        if (octets.size != 4 || octets.any { it !in 0..255 }) return false
+        val (a, b, _, _) = octets
+        val isRestricted = a == 0 ||
+            a == 10 ||
+            a == 127 ||
+            (a == 169 && b == 254) ||
+            (a == 172 && b in 16..31) ||
+            (a == 192 && b == 168) ||
+            (a == 100 && b in 64..127)
+        if (isRestricted) return false
+    } else if (!host.contains(".")) {
+        return false
+    }
+    return true
 }
 
 fun isAllowedGarmentImageUri(rawUri: String, internalFilesDir: File? = null): Boolean {
     val trimmed = rawUri.trim()
-    if (trimmed.isEmpty()) return false
+    if (trimmed.isEmpty() || trimmed.length > 1000 || trimmed.any { it.isWhitespace() }) return false
     val uri = Uri.parse(trimmed)
     return when (uri.scheme?.lowercase()) {
         "content" -> !uri.authority.isNullOrBlank()
-        "https" -> !uri.host.isNullOrBlank()
+        "https" -> isSafeExternalHttpsUrl(trimmed)
         "file" -> {
             val path = uri.path ?: return false
             if (path.contains("..")) return false
@@ -29,10 +64,53 @@ fun isAllowedGarmentImageUri(rawUri: String, internalFilesDir: File? = null): Bo
                     target.path.startsWith(wardrobeRoot.path + File.separator)
                 }.getOrDefault(false)
             } else {
-                path.isNotBlank()
+                path.startsWith("/data/") && !path.contains("..")
             }
         }
         else -> false
+    }
+}
+
+fun sanitizeGarmentImageUri(rawUri: String): String {
+    val trimmed = rawUri.trim().take(1000)
+    if (trimmed.isEmpty()) return ""
+    return if (isAllowedGarmentImageUri(trimmed, internalFilesDir = null)) trimmed else ""
+}
+
+fun sanitizeAiPromptInput(raw: String, maxLen: Int = 500): String {
+    if (raw.isBlank() || maxLen <= 0) return ""
+    val noControl = buildString(raw.length) {
+        for (ch in raw) {
+            if (ch == '\n' || ch == '\r' || ch == '\t') {
+                append(' ')
+            } else if (!ch.isISOControl()) {
+                append(ch)
+            }
+        }
+    }
+    return PROMPT_DIRECTIVE_REGEX.replace(noControl, "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(maxLen)
+}
+
+fun safeUserErrorMessage(error: Throwable?, fallback: String): String {
+    if (error == null) return fallback
+    val root = generateSequence(error) { it.cause }.lastOrNull() ?: error
+    return when {
+        root is FirebaseNetworkException || root is UnknownHostException || root is SocketTimeoutException ->
+            "Network connection unavailable. Please check your internet and try again."
+        error is FirebaseFirestoreException -> when (error.code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "Access denied for this wardrobe item. Please sign in again."
+            FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+                "Your session expired. Please sign in with Google again."
+            FirebaseFirestoreException.Code.UNAVAILABLE ->
+                "Cloud service temporarily unavailable. Your changes will retry shortly."
+            else -> if (BuildConfig.DEBUG) error.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback else fallback
+        }
+        BuildConfig.DEBUG -> error.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
+        else -> fallback
     }
 }
 
@@ -91,6 +169,7 @@ fun cleanupAllLocalWardrobeFiles(context: Context) {
     runCatching { File(context.filesDir, "wardrobe").deleteRecursively() }
     runCatching { File(context.cacheDir, "captures").deleteRecursively() }
     runCatching { File(context.cacheDir, "exports").deleteRecursively() }
+    runCatching { File(context.cacheDir, "lookbook").deleteRecursively() }
 }
 
 data class GoogleIdTokenValidationResult(
@@ -140,9 +219,21 @@ fun validateGoogleIdTokenClaims(
         if (subject.isBlank()) {
             return GoogleIdTokenValidationResult(false, "Google ID token missing subject.")
         }
+        val hasEmailClaim = claims.has("email") || claims.has("email_verified")
+        if (hasEmailClaim && !claims.optBoolean("email_verified", false)) {
+            return GoogleIdTokenValidationResult(false, "Google account email is not verified.")
+        }
         val exp = claims.optLong("exp", 0L)
         if (exp <= nowEpochSeconds - 30L) {
             return GoogleIdTokenValidationResult(false, "Google ID token is expired.")
+        }
+        val iat = claims.optLong("iat", 0L)
+        if (iat > nowEpochSeconds + 120L) {
+            return GoogleIdTokenValidationResult(false, "Google ID token issued-at timestamp is invalid.")
+        }
+        val nbf = claims.optLong("nbf", 0L)
+        if (nbf > nowEpochSeconds + 60L) {
+            return GoogleIdTokenValidationResult(false, "Google ID token is not active yet.")
         }
         if (!expectedHashedNonce.isNullOrBlank()) {
             val tokenNonce = claims.optString("nonce", "")
@@ -157,4 +248,3 @@ fun validateGoogleIdTokenClaims(
         GoogleIdTokenValidationResult(false, "Unable to parse Google ID token claims.")
     }
 }
-

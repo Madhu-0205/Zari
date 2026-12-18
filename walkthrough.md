@@ -1,84 +1,61 @@
 # Security Summary
 
-A full top-to-bottom review of StyleSaathi's codebase, Firebase Firestore backend, privacy controls, Android manifest, backup rules, external intents, and local storage lifecycle was completed and verified.
+A comprehensive backend, identity, AI, network, and device-privacy hardening audit of **Zari** was completed and verified across Firebase Security Rules, Google Sign-In verification, client repositories, prompt pipelines, network security configuration, and device storage hygiene.
 
 ### Issues Resolved
 
-1. **Email PII Removed from Error Diagnostics (`app/src/main/java/com/example/core/FirestoreErrorHandler.kt`)**
-   - Removed `currentUser?.email` and `provider.email` from `handleFirestoreError`, leaving only non-PII technical metadata (`userId`, `emailVerified`, `tenantId`, `providerId`).
-   - Restricted full diagnostic JSON logging to `BuildConfig.DEBUG` builds; release builds emit only the operation type and exception class name.
+1. **Firestore Rules Hardening: Anonymous/Unverified Account Rejection, `imageUri` Allowlisting & Anti-Tamper Bounds (`firestore.rules`)**
+   - Hardened `isSignedIn()` to reject anonymous auth providers (`sign_in_provider != 'anonymous'`) and require `email_verified == true` whenever an `email` claim is present on the token.
+   - Added `isValidImageUri(uri)` to enforce strict scheme allowlisting (`https://`, `content://`, or internal `file:///data/...`, with no whitespace) on garment writes, blocking `javascript:`, `http://`, and arbitrary `file:///etc/...` payloads at the backend rule layer.
+   - Added element-length validation (`<= 80` chars) in `isStringList` and monotonic `wearCount` enforcement (`incoming().wearCount >= existing().wearCount`) on `garments` and `outfits` updates to block wear-history rollback tampering.
+   - Deployed the updated rules to the configured Firestore database.
 
-2. **Network Transport & Cloud Backup Hardening (`AndroidManifest.xml`, `backup_rules.xml`, `data_extraction_rules.xml`)**
-   - Added `android:usesCleartextTraffic="false"` to `<application>` in `AndroidManifest.xml` so Android 7.0+ (`minSdk = 24`) blocks unencrypted HTTP requests.
-   - Configured `backup_rules.xml` and `data_extraction_rules.xml` to exclude `sharedpref` (App Check stores and tokens) and `file/datastore/` (local consent and mode flags) from cloud backup and device-to-device transfer.
+2. **Google ID Token & Session Restoration Verification (`AuthHelper.kt`, `SecurityUtils.kt`, `WardrobeDataSource.kt`)**
+   - Strengthened `validateGoogleIdTokenClaims()` to reject unverified Google email claims (`email_verified != true`), invalid `iat` timestamps, and premature `nbf` claims alongside `iss`, `aud`, `sub`, `exp`, and SHA-256 `nonce` checks.
+   - Upgraded `validateRestoredSession()` to execute a forced token refresh (`user.getIdToken(true)`) + `user.reload()` (while gracefully preserving offline launches on `FirebaseNetworkException`) and immediately clear anonymous or revoked sessions.
+   - Enforced `isValidFirestoreId()` checks across every remaining Firestore document path (`updateGarment`, `toggleGarmentFlags`, `deleteWishlistEntry`, `SavedOutfit.garmentIds`, `PlannerEntry.outfitId` / `garmentIds`) plus `sanitizeGarmentImageUri()` in `Models.kt` and `GuestWardrobeDataSource` to block path traversal and unsafe URIs.
 
-3. **Firestore Rules & Client Payload Parity (`firestore.rules`, `Models.kt`, `WardrobeDataSource.kt`)**
-   - Added `isValidId(userId)` enforcement to all `allow list` rules (`users`, `garments`, `outfits`, `planner`, `wishlist`, `feedback`) in `firestore.rules` and deployed the updated rules.
-   - Added `toUpdateMap()` helpers for `SavedOutfit`, `PlannerEntry`, and `WishlistEntry`, plus `sanitizeFirestoreDocId()` and `isValidFirestoreId()` in `Models.kt`, ensuring partial updates enforce non-blank required strings, numeric bounds (`wearCount` in `0..100_000`, prices in `0..10_000_000`), and trimmed string limits matching `firestore.rules`.
+3. **Network Security & Anti-MITM Configuration (`res/xml/network_security_config.xml`, `AndroidManifest.xml`)**
+   - Added an explicit `network_security_config.xml` referenced via `android:networkSecurityConfig="@xml/network_security_config"`, enforcing `cleartextTrafficPermitted="false"` and trusting only system Certificate Authorities in release builds (blocking user-installed proxy CAs from intercepting encrypted traffic).
 
-4. **Guest-to-Google Migration Integrity & Cancellation Safety (`ProfileYouScreen.kt`, `AppNavigation.kt`, `WardrobeDataSource.kt`)**
-   - Moved `onMigrateGuestToGoogle()` into `onAuthSuccess` in `ProfileYouScreen.kt` and added `onAuthCancelled` feedback so cancelling or dismissing Google Sign-In never arms a pending migration.
-   - Updated `FirestoreWardrobeDataSource.migrateGuestSnapshot` to remap guest garment IDs and outfit IDs to newly created Firestore document IDs, include guest `planner` records alongside `profile`, `garments`, `outfits`, and `wishlist`, and propagate write failures so `GuestWardrobeDataSource.clearAfterMigration()` only clears local guest data after confirmed cloud persistence.
+4. **Cloud Backup, Device Transfer & Local Photo/Cache Privacy (`backup_rules.xml`, `data_extraction_rules.xml`, `SecurityUtils.kt`, `AddGarmentScreen.kt`)**
+   - Updated both `backup_rules.xml` and `data_extraction_rules.xml` (`<cloud-backup>` and `<device-transfer>`) to exclude `sharedpref`, `file/datastore/`, and `file/wardrobe/` so user wardrobe photographs, preferences, and session metadata never leak to backups or device transfers.
+   - Updated `cleanupAllLocalWardrobeFiles()` to wipe `cacheDir/lookbook` alongside `filesDir/wardrobe`, `cacheDir/captures`, and `cacheDir/exports` on full data deletion.
+   - Hardened `AddGarmentScreen` photo ingestion to dispose unsubmitted camera capture files on exit and avoid persisting raw external picker URIs if internal EXIF-stripping compression fails.
 
-5. **External URL & Image URI Validation (`SecurityUtils.kt`, `ProductDetailScreen.kt`, `EditorialComponents.kt`)**
-   - Added `isSafeExternalHttpsUrl` validation in `ProductDetailScreen.kt` before launching `Intent.ACTION_VIEW` for external affiliate offers, blocking `http://`, `javascript:`, `intent://`, `file://`, and malformed URIs.
-   - Added `isAllowedGarmentImageUri` validation in `GarmentVisualThumbnail` (`EditorialComponents.kt`), restricting `file://` URIs to the canonical `filesDir/wardrobe/` directory and permitting only `content://` (with authority) or `https://` (with host).
+5. **Screen Privacy Lock (`UserPreferencesStore.kt`, `MainViewModel.kt`, `ProfileYouScreen.kt`, `AppNavigation.kt`)**
+   - Added a user-controlled **Screen Privacy Lock** setting in Profile & Preferences that dynamically applies `WindowManager.LayoutParams.FLAG_SECURE` to the Activity window when enabled, preventing screenshots and hiding wardrobe previews in the Android app switcher.
 
-6. **Defense-in-Depth AI Photo Consent Enforcement (`MainViewModel.kt`)**
-   - Enforced `preferences.value.aiPhotoConsent` inside `MainViewModel.analyzeGarmentBitmap` before calling `StyleSaathiAiService`, transitioning to `RecognitionUiState.Failed` if consent is disabled.
+6. **External URL SSRF/Phishing Protection (`SecurityUtils.kt`, `ProductDetailScreen.kt`)**
+   - Tightened `isSafeExternalHttpsUrl()` to reject embedded `userInfo` (`https://user:pass@host`), `localhost`, `.local`/`.internal` domains, single-label hosts, IPv6 literals, and loopback/private/link-local IPv4 ranges (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`).
 
-7. **Complete Data Export, Binder-Safe Sharing & Full Account Deletion Cleanup (`WardrobeDataSource.kt`, `ProfileYouScreen.kt`, `UserPreferencesStore.kt`, `AddGarmentScreen.kt`, `file_paths.xml`)**
-   - Upgraded `exportUserDataJson` (both Firestore and Guest modes) to export `profile`, `garments`, `outfits`, `planner`, `wishlist`, and `feedback` (with ISO-8601 UTC timestamp formatting).
-   - Replaced raw `Intent.EXTRA_TEXT` JSON sharing with `writeExportJsonToCacheFile` (`FileProvider` `cacheDir/exports/` URI via `Intent.EXTRA_STREAM` and `FLAG_GRANT_READ_URI_PERMISSION`) to prevent `TransactionTooLargeException` on large wardrobes.
-   - Updated `deleteAllUserData` and `deleteAccountData` to wipe `filesDir/wardrobe`, `cacheDir/captures`, `cacheDir/exports`, and `UserPreferencesStore` (`clearAll()`), delete temporary camera capture files immediately after compression in `AddGarmentScreen.kt`, and remove orphaned internal image files on `deleteGarment`.
-   - Surfaced explicit error banners in `MainViewModel` for outfit, planner, wishlist, and batch wardrobe mutations.
-
-### Safeguards Verified
-
-- **Authentication**: Uses Jetpack `CredentialManager` (`GetSignInWithGoogleOption` and `GetGoogleIdOption`) with `GetCredentialCancellationException` handling and `NonCancellable` sign-out; zero anonymous or password-based authentication flows exist.
-- **Firebase AI Logic & App Check**: Uses `Firebase.ai(appCheck = Firebase.appCheck)` with `RecaptchaAppCheckProviderFactory` (release) / `DebugAppCheckProviderFactory` (debug) initialized in `MainActivity.onCreate` prior to `setContent`. No hardcoded API keys or `.env` `GEMINI_API_KEY` credentials are present.
-- **Permissions & Play Policy Compliance**: Requests only `INTERNET`, `ACCESS_NETWORK_STATE`, and optional `CAMERA` (`required="false"`), uses the zero-permission Android Photo Picker (`ActivityResultContracts.PickVisualMedia`), requests runtime `CAMERA` permission properly, and contains no `WebView` or dynamic code loading.
+7. **AI Prompt-Injection Mitigation & Error Sanitization (`ZariAiService.kt`, `MainViewModel.kt`, `ProfileYouScreen.kt`, `AppNavigation.kt`)**
+   - Added `sanitizeAiPromptInput()` to strip control characters and structured output spoofing directives (`OUTFIT_IDS:`, `MISSING_PIECES:`, `COMPARE_PRODUCT:`, `FOLLOW_UPS:`, `SYSTEM:`, `INSTRUCTIONS:`) and cap lengths across user prompts, profile fields, wardrobe attributes, chat history, and blouse customization inputs.
+   - Added `safeUserErrorMessage()` across `MainViewModel`, `AuthHelper`, `ProfileYouScreen`, and `AppNavigation` so raw exception internals never leak into user-facing error banners in release builds, and aligned bespoke blouse field limits (`50` / `40` / `120`) with Firestore rules.
 
 ---
 
 ## PoC Verification
 
-Every resolved issue is verified by reproducible code traces and automated checks covering unit tests, Robolectric UI/security tests, and local Firestore Security Rules emulator assertions.
+Every security and privacy safeguard is backed by code-level enforcement and automated test verification:
 
-### 1. Email PII Stripped from Firestore Error Logs
-- **Scenario**: A Firestore operation fails while a Google user is signed in.
-- **Trace**: `FirestoreWardrobeDataSource` invokes `handleFirestoreError(exception, operationType, path)` (`FirestoreErrorHandler.kt:21-65`). `providerInfoList` (`lines 36-40`) records only `providerId`, and `authInfoJson` (`lines 42-47`) records only `userId`, `emailVerified`, `tenantId`, and `providerInfo`. `Log.e` emits full JSON only when `BuildConfig.DEBUG` is true (`lines 56-62`).
-
-### 2. Cleartext Network & Cloud Backup Exclusions
-- **Scenario**: App runs on Android 7.0+ (`minSdk = 24`) with Auto Backup enabled.
-- **Trace**: `AndroidManifest.xml:21` sets `android:usesCleartextTraffic="false"`, blocking plain HTTP traffic at the platform network layer. `backup_rules.xml:8-11` and `data_extraction_rules.xml:6-14` explicitly exclude `sharedpref` and `file/datastore/` from cloud backup and device transfer.
-
-### 3. Firestore Rules & Client Payload Parity
-- **Scenario**: Invalid document IDs, empty required fields, out-of-range prices/wear counts, or unauthorized reads/writes are attempted.
-- **Trace**:
-  - `firestore.rules:138-334` requires `isOwner(userId) && isValidId(userId)` on both `get` and `list`, and `isValid*` helpers validate lengths, types, enum allowlists, and numeric bounds.
-  - `Models.kt:144-365` normalizes and clamps `Garment`, `SavedOutfit`, `PlannerEntry`, `WishlistEntry`, and `RecommendationFeedback` on both create and update paths.
+### 1. Firestore Rules Enforcement & Deployment
+- **Scenario**: Anonymous sessions, unverified email accounts, `javascript:` / `http://` / `file:///etc/passwd` garment URIs, oversized list items, or `wearCount` rollback tampering attempt to read or write Firestore.
 - **Automated Verification**:
-  - `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 node --test firestore.test.js` passed **5 / 5** test cases against `cloud-firestore-emulator-v1.22.0.jar`, verifying unauthenticated denial, cross-user isolation, `@DocumentId` field rejection, future timestamp rejection, blank category rejection, negative wear count / oversized price rejection, invalid enum rejection, immutable feedback enforcement, and invalid UID rejection on `list`.
-  - `SecurityAndBackendAuditTest.Firestore payload maps enforce schema parity, non-blank defaults, and numeric bounds` passed under Robolectric.
+  - `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 node --test firestore.test.js` passed **6 / 6** suites against the local Firestore emulator, proving denial for unauthenticated clients, anonymous sign-ins, unverified email claims, cross-user reads/writes, path traversal IDs, unsafe `imageUri` schemes, oversized list items, and `wearCount` rollback tampering.
+  - Hardened `firestore.rules` was deployed via `DeployRules`.
 
-### 4. Guest-to-Google Migration & Cancellation Race
-- **Scenario**: Guest user has created garments, outfits referencing those garments, planner entries, and wishlist alerts, then clicks Sign In and either cancels or completes authentication.
-- **Trace**:
-  - In `ProfileYouScreen.kt:277-293`, `onMigrateGuestToGoogle()` is called strictly inside `onAuthSuccess`. Cancelling Google Sign-In triggers `onAuthCancelled` without setting `pendingGuestMigration`.
-  - On auth success, `AppNavigation.kt:190-198` executes `migrateGuestSnapshot` (`WardrobeDataSource.kt:717-769`), mapping guest garment IDs to newly created Firestore IDs, mapping outfit IDs, migrating `outfits`, `planner`, and `wishlist` with `.getOrThrow()`, and clearing guest state only inside `.onSuccess`.
+### 2. Google ID Token & Session Validation
+- **Scenario**: An attacker or tampered client presents a Google ID token with `email_verified: false`, missing `email_verified`, future `iat`/`nbf`, wrong `nonce`, or attempts an anonymous Firebase session.
+- **Automated Verification**:
+  - `SecurityAndBackendAuditTest.validateGoogleIdTokenClaims enforces issuer, audience, subject, expiry, and nonce binding` verified rejection of `email_verified=false`, missing `email_verified` alongside an `email` claim, future `iat`/`nbf`, bad `iss`/`aud`, missing `sub`, expired `exp`, and bad `nonce`.
 
-### 5. External Affiliate URL & Garment Image URI Validation
-- **Scenario**: An offer contains a `javascript:`, `http://`, or `file://` URI, or a `Garment.imageUri` attempts path traversal (`../`) outside `filesDir/wardrobe/`.
-- **Trace**:
-  - `ProductDetailScreen.kt:365-374` checks `isSafeExternalHttpsUrl(offer.affiliateUrl)` (`SecurityUtils.kt:8-13`) and rejects non-HTTPS or whitespace-containing URLs with a user banner before calling `startActivity`.
-  - `EditorialComponents.kt:400-412` filters `garment.imageUri` through `isAllowedGarmentImageUri(it, context.filesDir)` (`SecurityUtils.kt:15-33`), verifying canonical path confinement inside `filesDir/wardrobe/` for `file://` URIs.
-- **Automated Verification**: `SecurityAndBackendAuditTest` URL and URI confinement test methods passed under Robolectric.
+### 3. Client URI/URL & ID Traversal Filtering
+- **Scenario**: External affiliate links target `https://user:pass@ogaan.com`, `https://127.0.0.1`, `https://169.254.169.254`, or garment fields contain `javascript:alert(1)` or `../` IDs.
+- **Automated Verification**:
+  - `SecurityAndBackendAuditTest.external affiliate URL validation permits only clean public HTTPS URLs`, `garment image URI validation confines file URIs to internal wardrobe dir`, and `Firestore payload maps enforce schema parity, non-blank defaults, and numeric bounds` passed under Robolectric.
 
-### 6. AI Photo Consent Enforcement, Complete Export, & Deletion Cleanup
-- **Scenario**: User disables AI photo consent and attempts recognition; user exports a large wardrobe; user deletes account data.
-- **Trace**:
-  - `MainViewModel.analyzeGarmentBitmap` (`MainViewModel.kt:640-646`) checks `preferences.value.aiPhotoConsent` before calling `aiService`.
-  - `ProfileYouScreen.kt:564-580` writes JSON to `cacheDir/exports/` via `writeExportJsonToCacheFile` (`SecurityUtils.kt:35-43`) and shares via `FileProvider` `Intent.EXTRA_STREAM`.
-  - `MainViewModel.deleteAccountData` (`MainViewModel.kt:837-839`) invokes `deleteAllUserData` (wiping Firestore subcollections plus `filesDir/wardrobe`, `cacheDir/captures`, and `cacheDir/exports` via `cleanupAllLocalWardrobeFiles`) followed by `prefsStore.clearAll()`.
-- **Automated Verification**: `SecurityAndBackendAuditTest` consent-gate, export, and account deletion cleanup tests passed under Robolectric (`./gradlew :app:testDebugUnitTest --console=plain`), alongside `compile_applet` and `lint_applet` succeeding with zero errors.
+### 4. AI Prompt-Injection Sanitization, Cache Wipe & Screen Privacy Lock
+- **Scenario**: Prompt text contains injected `SYSTEM:` / `OUTFIT_IDS:` directives or control bytes; user deletes account data; user toggles Screen Privacy Lock.
+- **Automated Verification**:
+  - `SecurityAndBackendAuditTest.sanitizeAiPromptInput strips directive injection and control chars while bounding length`, `JSON export includes full archive and deleteAccountData wipes local files and preferences`, `writeLookbookSpreadImageToCache renders FileProvider JPEG URI and rotates old shares`, and `privacyScreenShield preference persists across toggles` all passed inside `./gradlew :app:testDebugUnitTest --console=plain`, and `compile_applet` succeeded cleanly.

@@ -2115,4 +2115,52 @@ class FlagshipVisualAndCujTest {
         assertTrue(savedBlouse.fabric.contains("Paithani Bangadi-Mor"))
         assertTrue(savedBlouse.pattern.contains("Kasuti"))
     }
+
+    @Test
+    fun wardrobeAnalyticsDisplaysInteractiveCategoryWearAndFestiveCharts() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = MainViewModel(
+            dataSource = GuestWardrobeDataSource(context),
+            prefsStore = UserPreferencesStore(context),
+            aiService = ZariAiService(),
+            currentUserId = "guest"
+        )
+
+        setThemedContent {
+            com.example.ui.screens.WardrobeAnalyticsScreen(
+                viewModel = vm,
+                onBack = {},
+                onOpenGarment = {}
+            )
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5000L) {
+            composeRule.onAllNodesWithTag("category_wear_festive_chart_card").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("category_wear_festive_chart_card").performScrollTo()
+        composeRule.onNodeWithTag("grouped_wear_festive_canvas").assertIsDisplayed()
+        composeRule.onNodeWithTag("chart_tooltip_card").assertIsDisplayed()
+
+        // Switch chart modes: Matrix & Stacked Wear
+        composeRule.onNodeWithTag("chart_mode_matrix").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("wear_festive_matrix_canvas").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("chart_mode_stacked").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("stacked_wear_festive_panel").assertIsDisplayed()
+
+        // Switch back to Grouped Bars & select Footwear chip
+        composeRule.onNodeWithTag("chart_mode_grouped").performClick()
+        composeRule.onNodeWithTag("chart_category_selector_row")
+            .performScrollToNode(hasTestTag("chart_cat_chip_footwear"))
+        composeRule.onNodeWithTag("chart_cat_chip_footwear").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(
+            composeRule.onAllNodesWithText("FOOTWEAR", substring = true).fetchSemanticsNodes().isNotEmpty()
+        )
+    }
 }
+

@@ -406,3 +406,171 @@ test("Validation rejects id field, future timestamps, empty required strings, ou
   const slashDb = testEnv.authenticatedContext("bad/uid").firestore();
   await assertFails(slashDb.collection("users").doc("bad").collection("garments").where("userId", "==", "bad/uid").get());
 });
+
+test("Hardened rules reject anonymous providers, unverified emails, unsafe imageUri schemes, oversized list items, and wearCount rollback", async () => {
+  const now = new Date(Date.now() - 3000);
+
+  // Anonymous provider must be denied even when UID matches path
+  const anonDb = testEnv.authenticatedContext("anon_user_1", {
+    firebase: { sign_in_provider: "anonymous" },
+  }).firestore();
+  await assertFails(
+    anonDb.collection("users").doc("anon_user_1").set({
+      userId: "anon_user_1",
+      preferredName: "Anon",
+      onboardingCompleted: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    anonDb.collection("users").doc("anon_user_1").collection("garments").doc("g_1").set(sampleGarment("anon_user_1"))
+  );
+
+  // Unverified email token must be denied
+  const unverifiedDb = testEnv.authenticatedContext("unverified_1", {
+    email: "unverified@example.com",
+    email_verified: false,
+    firebase: { sign_in_provider: "password" },
+  }).firestore();
+  await assertFails(
+    unverifiedDb.collection("users").doc("unverified_1").collection("garments").doc("g_1").set(sampleGarment("unverified_1"))
+  );
+
+  // Verified Google user succeeds and enforces imageUri + wearCount monotonicity
+  const googleDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+    firebase: { sign_in_provider: "google.com" },
+  }).firestore();
+  const garmentsRef = googleDb.collection("users").doc(ALICE_UID).collection("garments");
+  const outfitsRef = googleDb.collection("users").doc(ALICE_UID).collection("outfits");
+
+  await assertFails(garmentsRef.doc("g_js").set(sampleGarment(ALICE_UID, { imageUri: "javascript:alert(1)" })));
+  await assertFails(garmentsRef.doc("g_http").set(sampleGarment(ALICE_UID, { imageUri: "http://insecure.example.com/1.jpg" })));
+  await assertFails(garmentsRef.doc("g_etc").set(sampleGarment(ALICE_UID, { imageUri: "file:///etc/passwd" })));
+  await assertFails(garmentsRef.doc("g_ws").set(sampleGarment(ALICE_UID, { imageUri: "https://cdn.example.com/bad path.jpg" })));
+  await assertFails(garmentsRef.doc("g_longlist").set(sampleGarment(ALICE_UID, { occasions: ["x".repeat(81)] })));
+
+  // Valid internal app path & HTTPS imageUri succeed
+  await assertSucceeds(
+    garmentsRef.doc("g_valid_1").set(
+      sampleGarment(ALICE_UID, {
+        wearCount: 4,
+        imageUri: "file:///data/user/0/com.aistudio.stylesaathi.kxmzpq/files/wardrobe/g_1.jpg",
+      })
+    )
+  );
+  await assertSucceeds(outfitsRef.doc("o_valid_1").set(sampleOutfit(ALICE_UID, { wearCount: 3 })));
+
+  // Reject wearCount rollback tampering on garment and outfit updates
+  await assertFails(
+    garmentsRef.doc("g_valid_1").update({
+      wearCount: 2,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    outfitsRef.doc("o_valid_1").update({
+      wearCount: 1,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Monotonic wearCount increment succeeds
+  await assertSucceeds(
+    garmentsRef.doc("g_valid_1").update({
+      wearCount: 5,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Owner-only wardrobe & planner rules reject whitespace-only values, malformed reference IDs, immutable field edits, and allow owner delete", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const aliceRef = aliceDb.collection("users").doc(ALICE_UID);
+  const now = new Date(Date.now() - 3000);
+
+  // Reject whitespace-only required fields
+  await assertFails(
+    aliceRef.set({
+      userId: ALICE_UID,
+      preferredName: "   ",
+      onboardingCompleted: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(aliceRef.collection("garments").doc("g_ws_name").set(sampleGarment(ALICE_UID, { name: "   " })));
+  await assertFails(aliceRef.collection("planner").doc("p_ws_title").set(samplePlannerEntry(ALICE_UID, { outfitTitle: "   " })));
+  await assertFails(aliceRef.collection("planner").doc("p_ws_date").set(samplePlannerEntry(ALICE_UID, { dateKey: "   " })));
+
+  // Reject malformed garmentIds / outfitId path-traversal strings
+  await assertFails(
+    aliceRef.collection("outfits").doc("o_bad_gid").set(sampleOutfit(ALICE_UID, { garmentIds: ["g_1", "../secret"] }))
+  );
+  await assertFails(
+    aliceRef.collection("planner").doc("p_bad_oid").set(samplePlannerEntry(ALICE_UID, { outfitId: "bad/outfit/id" }))
+  );
+  await assertFails(
+    aliceRef.collection("planner").doc("p_bad_gid").set(samplePlannerEntry(ALICE_UID, { garmentIds: ["g_1", "g_2", "bad/id"] }))
+  );
+
+  // Reject oversized list elements at index 2+
+  await assertFails(
+    aliceRef.collection("garments").doc("g_longlist_idx2").set(
+      sampleGarment(ALICE_UID, { occasions: ["Festive", "Wedding", "z".repeat(81)] })
+    )
+  );
+
+  // Create valid wardrobe & planner docs, verify immutable fields and owner delete
+  await assertSucceeds(aliceRef.collection("garments").doc("g_del_1").set(sampleGarment(ALICE_UID)));
+  await assertSucceeds(aliceRef.collection("outfits").doc("o_del_1").set(sampleOutfit(ALICE_UID)));
+  await assertSucceeds(aliceRef.collection("planner").doc("p_del_1").set(samplePlannerEntry(ALICE_UID, { outfitId: "" })));
+
+  // Immutable `source` on outfits and `createdAt` on planner cannot be changed
+  await assertFails(
+    aliceRef.collection("outfits").doc("o_del_1").update({
+      source: "STYLE_STUDIO",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    aliceRef.collection("planner").doc("p_del_1").update({
+      createdAt: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Owner can update outfit & planner & wishlist fields and delete their own wardrobe/planner/wishlist/feedback docs
+  await assertSucceeds(
+    aliceRef.collection("outfits").doc("o_del_1").update({
+      title: "Monsoon Studio Edit v2",
+      favorite: false,
+      wearCount: 2,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    aliceRef.collection("planner").doc("p_del_1").update({
+      worn: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(aliceRef.collection("wishlist").doc("w_del_1").set(sampleWishlistEntry(ALICE_UID)));
+  await assertSucceeds(
+    aliceRef.collection("wishlist").doc("w_del_1").update({
+      alertEnabled: false,
+      targetPriceInr: 3800,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(aliceRef.collection("feedback").doc("f_del_1").set(sampleFeedback(ALICE_UID)));
+
+  await assertSucceeds(aliceRef.collection("garments").doc("g_del_1").delete());
+  await assertSucceeds(aliceRef.collection("outfits").doc("o_del_1").delete());
+  await assertSucceeds(aliceRef.collection("planner").doc("p_del_1").delete());
+  await assertSucceeds(aliceRef.collection("wishlist").doc("w_del_1").delete());
+  await assertSucceeds(aliceRef.collection("feedback").doc("f_del_1").delete());
+});
+

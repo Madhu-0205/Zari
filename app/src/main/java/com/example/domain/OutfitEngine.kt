@@ -17,6 +17,23 @@ import com.example.data.model.UserProfile
 import com.example.data.model.WearStyleCategory
 import kotlin.math.roundToInt
 
+data class CategoryWearFestiveMetric(
+    val category: String,
+    val shortLabel: String,
+    val itemCount: Int,
+    val totalWears: Long,
+    val averageWears: Float,
+    val wearFrequencyIndex: Int,
+    val festiveSuitabilityScore: Int,
+    val festiveReadyCount: Int,
+    val festiveWears: Long,
+    val everydayWears: Long,
+    val unwornCount: Int,
+    val wearTierLabel: String,
+    val festiveTierLabel: String,
+    val highlightPieceName: String?
+)
+
 data class WardrobeAnalyticsSummary(
     val totalGarments: Int,
     val readyToWearCount: Int,
@@ -25,6 +42,7 @@ data class WardrobeAnalyticsSummary(
     val totalWardrobeValueInr: Long,
     val averageCostPerWearInr: Long,
     val categoryBreakdown: Map<String, Int>,
+    val categoryWearFestiveMetrics: List<CategoryWearFestiveMetric> = emptyList(),
     val mostWornGarment: Garment?,
     val unwornGemsCount: Int,
     val pricedGarmentsCount: Int = 0
@@ -591,12 +609,131 @@ object OutfitEngine {
         }
     }
 
+    private val festiveOccasionTokens = setOf(
+        "festive", "wedding", "sangeet", "mehendi", "haldi", "puja",
+        "diwali", "navratri", "eid", "baraat", "reception", "pheras", "ethnic"
+    )
+    private val celebrationAdjacentTokens = setOf(
+        "formal", "dinner", "evening", "indo-western", "indowestern", "party", "celebration"
+    )
+    private val festiveCraftKeywords = listOf(
+        "silk", "chanderi", "banarasi", "zari", "tussar", "kanjeevaram",
+        "brocade", "velvet", "organza", "embroidered", "zardozi", "gotapatti",
+        "bandhgala", "lehenga", "saree", "sari", "kurta", "kurti",
+        "sherwani", "mojari", "jutti", "potli", "jhumka", "dupatta", "patola"
+    )
+
+    fun garmentFestiveSuitabilityScore(garment: Garment): Int {
+        val occasionsLower = garment.occasions.map { it.trim().lowercase() }
+        val occasionScore = when {
+            occasionsLower.any { tok -> festiveOccasionTokens.any { tok.contains(it) } } -> 55
+            occasionsLower.any { tok -> celebrationAdjacentTokens.any { tok.contains(it) } } -> 25
+            else -> 5
+        }
+        val styleScore = when (WearStyleCategory.classify(garment)) {
+            WearStyleCategory.ETHNIC -> 30
+            WearStyleCategory.FUSION -> 20
+            WearStyleCategory.WESTERN -> 5
+        }
+        val craftSearch = listOf(
+            garment.name,
+            garment.subcategory,
+            garment.fabric,
+            garment.pattern
+        ).joinToString(" ").lowercase()
+        val craftScore = if (festiveCraftKeywords.any { craftSearch.contains(it) }) 15 else 0
+        return (occasionScore + styleScore + craftScore).coerceIn(0, 100)
+    }
+
+    private fun shortCategoryLabel(category: String): String = when {
+        category.equals(GarmentCategory.ETHNIC.label, ignoreCase = true) -> "Ethnic"
+        category.equals(GarmentCategory.SETS.label, ignoreCase = true) -> "Sets"
+        category.equals(GarmentCategory.TOPS.label, ignoreCase = true) -> "Tops"
+        category.equals(GarmentCategory.BOTTOMS.label, ignoreCase = true) -> "Bottoms"
+        category.equals(GarmentCategory.OUTERWEAR.label, ignoreCase = true) -> "Layers"
+        category.equals(GarmentCategory.FOOTWEAR.label, ignoreCase = true) -> "Footwear"
+        category.equals(GarmentCategory.ACCESSORIES.label, ignoreCase = true) -> "Acc."
+        else -> category.take(8)
+    }
+
+    fun computeCategoryWearFestiveMetrics(garments: List<Garment>): List<CategoryWearFestiveMetric> {
+        val active = garments.filter { !it.archived }
+        if (active.isEmpty()) return emptyList()
+
+        val canonicalOrder = GarmentCategory.entries.mapIndexed { idx, cat -> cat.label.lowercase() to idx }.toMap()
+        val grouped = active.groupBy { it.category.ifBlank { GarmentCategory.TOPS.label } }
+
+        val rawStats = grouped.entries.map { (catName, items) ->
+            val totalWears = items.sumOf { it.wearCount.coerceAtLeast(0L) }
+            val avgWears = totalWears.toFloat() / items.size.toFloat()
+            val scored = items.map { it to garmentFestiveSuitabilityScore(it) }
+            val avgFestive = scored.map { it.second }.average().roundToInt().coerceIn(0, 100)
+            val festiveReadyItems = scored.filter { it.second >= 55 }.map { it.first }
+            val festiveWears = festiveReadyItems.sumOf { it.wearCount.coerceAtLeast(0L) }
+            val everydayWears = (totalWears - festiveWears).coerceAtLeast(0L)
+            val unwornCount = items.count { it.wearCount == 0L }
+            val topPiece = items.maxWithOrNull(
+                compareBy<Garment> { it.wearCount }.thenBy { garmentFestiveSuitabilityScore(it) }
+            )
+            Triple(catName, items, Triple(totalWears, avgWears, Triple(avgFestive, festiveReadyItems.size, Pair(festiveWears, everydayWears)) to Pair(unwornCount, topPiece?.name)))
+        }
+
+        val maxAvgWears = rawStats.maxOfOrNull { it.third.second }?.coerceAtLeast(1f) ?: 1f
+
+        return rawStats.map { (catName, items, stats) ->
+            val totalWears = stats.first
+            val avgWears = stats.second
+            val festiveTriple = stats.third.first
+            val avgFestive = festiveTriple.first
+            val festiveReadyCount = festiveTriple.second
+            val (festiveWears, everydayWears) = festiveTriple.third
+            val (unwornCount, topPieceName) = stats.third.second
+
+            val wearIndex = if (totalWears == 0L) {
+                0
+            } else {
+                ((avgWears / maxAvgWears) * 100f).roundToInt().coerceIn(8, 100)
+            }
+            val wearTier = when {
+                totalWears == 0L -> "Unworn"
+                wearIndex >= 70 -> "High Rotation"
+                wearIndex >= 35 -> "Steady Wear"
+                else -> "Light Rotation"
+            }
+            val festiveTier = when {
+                avgFestive >= 70 -> "Celebration Ready"
+                avgFestive >= 45 -> "Festive Blend"
+                else -> "Everyday Core"
+            }
+            CategoryWearFestiveMetric(
+                category = catName,
+                shortLabel = shortCategoryLabel(catName),
+                itemCount = items.size,
+                totalWears = totalWears,
+                averageWears = avgWears,
+                wearFrequencyIndex = wearIndex,
+                festiveSuitabilityScore = avgFestive,
+                festiveReadyCount = festiveReadyCount,
+                festiveWears = festiveWears,
+                everydayWears = everydayWears,
+                unwornCount = unwornCount,
+                wearTierLabel = wearTier,
+                festiveTierLabel = festiveTier,
+                highlightPieceName = topPieceName
+            )
+        }.sortedWith(
+            compareBy<CategoryWearFestiveMetric> { canonicalOrder[it.category.lowercase()] ?: Int.MAX_VALUE }
+                .thenByDescending { it.totalWears }
+        )
+    }
+
     fun computeAnalytics(garments: List<Garment>): WardrobeAnalyticsSummary {
         val active = garments.filter { !it.archived }
         val totalValue = active.sumOf { it.priceInr }
         val totalWears = active.sumOf { it.wearCount }.coerceAtLeast(1L)
         val avgCpw = if (totalValue > 0) (totalValue.toDouble() / totalWears.toDouble()).roundToInt().toLong() else 0L
         val breakdown = active.groupingBy { it.category }.eachCount()
+        val wearFestiveMetrics = computeCategoryWearFestiveMetrics(garments)
         return WardrobeAnalyticsSummary(
             totalGarments = garments.size,
             readyToWearCount = active.count { !it.inLaundry },
@@ -605,6 +742,7 @@ object OutfitEngine {
             totalWardrobeValueInr = totalValue,
             averageCostPerWearInr = avgCpw,
             categoryBreakdown = breakdown,
+            categoryWearFestiveMetrics = wearFestiveMetrics,
             mostWornGarment = active.maxByOrNull { it.wearCount },
             unwornGemsCount = active.count { it.wearCount == 0L },
             pricedGarmentsCount = active.count { it.priceInr > 0L }

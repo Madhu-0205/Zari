@@ -83,6 +83,7 @@ import com.example.ui.components.EditorialSkeletonLoading
 import com.example.ui.components.EditorialTagPill
 import com.example.ui.components.GarmentArchiveCard
 import com.example.ui.components.SareeDrapeGuidePanel
+import com.example.ui.components.WardrobeWearFestivePreviewCard
 import com.example.ui.components.formatInr
 import com.example.ui.theme.EditorialEyebrowStyle
 import com.example.ui.theme.LocalAtelierTokens
@@ -799,6 +800,14 @@ fun WardrobeScreen(
                                         }
                                     }
                                 }
+
+                                WardrobeWearFestivePreviewCard(
+                                    metrics = analytics.categoryWearFestiveMetrics,
+                                    onOpenAnalytics = onOpenAnalytics,
+                                    onSelectCategory = { cat ->
+                                        selectedCategory = if (selectedCategory == cat) "All" else cat
+                                    }
+                                )
 
                                 if (gapReport.missingItems.isNotEmpty()) {
                                     val topGap = gapReport.missingItems.first()

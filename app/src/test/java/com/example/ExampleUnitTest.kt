@@ -554,4 +554,57 @@ class ExampleUnitTest {
         assertTrue(shareSpec.contains("Yeola Emerald Heritage"))
         assertTrue(shareSpec.contains(defaultPaithani.border.name))
     }
+
+    @Test
+    fun `category wear and festive suitability metrics score ethnic wear higher for festive and normalize wear index`() {
+        val garments = listOf(
+            Garment(
+                id = "g_eth_1",
+                name = "Chanderi Zari Kurta",
+                category = GarmentCategory.ETHNIC.label,
+                fabric = "Chanderi Silk",
+                occasions = listOf("Festive", "Wedding"),
+                wearCount = 5L
+            ),
+            Garment(
+                id = "g_top_1",
+                name = "Giza Mandarin Shirt",
+                category = GarmentCategory.TOPS.label,
+                fabric = "Giza Cotton",
+                occasions = listOf("Office", "Everyday"),
+                wearCount = 20L
+            ),
+            Garment(
+                id = "g_top_arch",
+                name = "Archived Tee",
+                category = GarmentCategory.TOPS.label,
+                fabric = "Cotton",
+                occasions = listOf("Casual"),
+                wearCount = 50L,
+                archived = true
+            )
+        )
+
+        val metrics = OutfitEngine.computeCategoryWearFestiveMetrics(garments)
+        assertEquals(2, metrics.size)
+
+        val ethnic = metrics.first { it.category == GarmentCategory.ETHNIC.label }
+        val tops = metrics.first { it.category == GarmentCategory.TOPS.label }
+
+        assertEquals(1, ethnic.itemCount)
+        assertEquals(5L, ethnic.totalWears)
+        assertEquals(100, ethnic.festiveSuitabilityScore)
+        assertEquals(1, ethnic.festiveReadyCount)
+        assertEquals(25, ethnic.wearFrequencyIndex)
+
+        assertEquals(1, tops.itemCount)
+        assertEquals(20L, tops.totalWears)
+        assertEquals(100, tops.wearFrequencyIndex)
+        assertTrue(
+            "Ethnic Chanderi kurta must score higher in festive suitability than everyday cotton shirt",
+            ethnic.festiveSuitabilityScore > tops.festiveSuitabilityScore
+        )
+        assertTrue(OutfitEngine.computeCategoryWearFestiveMetrics(emptyList()).isEmpty())
+    }
 }
+

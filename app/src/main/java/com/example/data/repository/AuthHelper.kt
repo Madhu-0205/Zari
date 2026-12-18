@@ -11,6 +11,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
 import com.example.core.generateAuthNoncePair
+import com.example.core.safeUserErrorMessage
 import com.example.core.validateGoogleIdTokenClaims
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -39,14 +40,15 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
 
 suspend fun validateRestoredSession(credentialManager: CredentialManager): Boolean {
     val user = Firebase.auth.currentUser ?: return false
-    if (user.uid.isBlank()) {
+    if (user.uid.isBlank() || user.isAnonymous) {
         clearInvalidSession(credentialManager)
         return false
     }
     return try {
-        user.getIdToken(false).await()
+        user.getIdToken(true).await()
         user.reload().await()
-        Firebase.auth.currentUser?.uid?.isNotBlank() == true
+        val refreshed = Firebase.auth.currentUser
+        refreshed != null && refreshed.uid.isNotBlank() && !refreshed.isAnonymous
     } catch (e: CancellationException) {
         throw e
     } catch (e: FirebaseAuthInvalidUserException) {
@@ -140,7 +142,8 @@ fun attemptAutoSignIn(
                     return@launch
                 }
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                if (Firebase.auth.currentUser != null) {
+                val signedIn = Firebase.auth.currentUser
+                if (signedIn != null && !signedIn.isAnonymous) {
                     onAuthSuccess()
                 } else {
                     onUnauthenticated()
@@ -198,10 +201,12 @@ fun onGoogleSignInClicked(
                     return@launch
                 }
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                if (Firebase.auth.currentUser != null) {
+                val signedIn = Firebase.auth.currentUser
+                if (signedIn != null && !signedIn.isAnonymous) {
                     onAuthSuccess()
                 } else {
-                    onAuthError("Sign-in succeeded without an active Firebase session.")
+                    clearInvalidSession(credentialManager)
+                    onAuthError("Sign-in succeeded without a verified Google account session.")
                 }
             } else {
                 onAuthError("Unexpected credential type returned.")
@@ -213,7 +218,7 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Google Sign-In failed. Please try again.")
+            onAuthError(safeUserErrorMessage(e, "Google Sign-In failed. Please try again."))
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.example.data.model
 
 import androidx.annotation.Keep
+import com.example.core.sanitizeGarmentImageUri
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.FieldValue
@@ -218,7 +219,7 @@ data class Garment(
             "archived" to archived,
             "wearCount" to wearCount.coerceIn(0L, 100_000L),
             "lastWornDate" to lastWornDate.trim().take(30),
-            "imageUri" to imageUri.trim().take(1000),
+            "imageUri" to sanitizeGarmentImageUri(imageUri),
             "drawableKey" to drawableKey.trim().take(80),
             "aiConfidence" to aiConfidence.coerceIn(0.0, 1.0),
             "createdAt" to FieldValue.serverTimestamp(),
@@ -245,7 +246,7 @@ data class Garment(
             "careInstructions" to careInstructions.trim().take(120),
             "priceInr" to priceInr.coerceIn(0L, 10_000_000L),
             "purchaseDate" to purchaseDate.trim().take(30),
-            "imageUri" to imageUri.trim().take(1000),
+            "imageUri" to sanitizeGarmentImageUri(imageUri),
             "drawableKey" to drawableKey.trim().take(80),
             "aiConfidence" to aiConfidence.coerceIn(0.0, 1.0),
             "updatedAt" to FieldValue.serverTimestamp()
@@ -274,7 +275,7 @@ data class SavedOutfit(
     val updatedAt: Timestamp? = null
 ) {
     fun toCreateMap(uid: String): Map<String, Any> {
-        val validIds = garmentIds.map { it.trim() }.filter { it.isNotBlank() }.take(15)
+        val validIds = garmentIds.map { it.trim() }.filter { isValidFirestoreId(it) }.take(15)
         val raw = mutableMapOf<String, Any?>(
             "userId" to uid,
             "title" to title.trim().ifBlank { "Curated Look" }.take(100),
@@ -293,7 +294,7 @@ data class SavedOutfit(
     }
 
     fun toUpdateMap(): Map<String, Any> {
-        val validIds = garmentIds.map { it.trim() }.filter { it.isNotBlank() }.take(15)
+        val validIds = garmentIds.map { it.trim() }.filter { isValidFirestoreId(it) }.take(15)
         return mapOf(
             "title" to title.trim().ifBlank { "Curated Look" }.take(100),
             "occasion" to occasion.trim().ifBlank { "Everyday" }.take(50),
@@ -329,9 +330,9 @@ data class PlannerEntry(
             "userId" to uid,
             "dateKey" to dateKey.trim().ifBlank { "unscheduled" }.take(20),
             "occasion" to occasion.trim().ifBlank { "Daily Plan" }.take(80),
-            "outfitId" to outfitId.trim().take(128),
+            "outfitId" to outfitId.trim().takeIf { isValidFirestoreId(it) }.orEmpty(),
             "outfitTitle" to outfitTitle.trim().ifBlank { "Planned Outfit" }.take(100),
-            "garmentIds" to garmentIds.map { it.trim() }.filter { it.isNotBlank() }.take(15),
+            "garmentIds" to garmentIds.map { it.trim() }.filter { isValidFirestoreId(it) }.take(15),
             "worn" to worn,
             "tripName" to tripName.trim().take(80),
             "destinationCity" to destinationCity.trim().take(60),
@@ -346,9 +347,9 @@ data class PlannerEntry(
     fun toUpdateMap(): Map<String, Any> = mapOf(
         "dateKey" to dateKey.trim().ifBlank { "unscheduled" }.take(20),
         "occasion" to occasion.trim().ifBlank { "Daily Plan" }.take(80),
-        "outfitId" to outfitId.trim().take(128),
+        "outfitId" to outfitId.trim().takeIf { isValidFirestoreId(it) }.orEmpty(),
         "outfitTitle" to outfitTitle.trim().ifBlank { "Planned Outfit" }.take(100),
-        "garmentIds" to garmentIds.map { it.trim() }.filter { it.isNotBlank() }.take(15),
+        "garmentIds" to garmentIds.map { it.trim() }.filter { isValidFirestoreId(it) }.take(15),
         "worn" to worn,
         "tripName" to tripName.trim().take(80),
         "destinationCity" to destinationCity.trim().take(60),

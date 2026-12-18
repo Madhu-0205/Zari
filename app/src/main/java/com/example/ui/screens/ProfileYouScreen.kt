@@ -76,6 +76,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.AppLanguage
 import com.example.core.AppThemeMode
+import com.example.core.safeUserErrorMessage
 import com.example.core.writeExportJsonToCacheFile
 import com.example.data.model.Garment
 import com.example.data.model.SavedOutfit
@@ -612,6 +613,12 @@ fun ProfileYouScreen(
                         checked = prefs.dailyReminderEnabled,
                         onCheckedChange = viewModel::setDailyReminder
                     )
+                    PreferenceSwitchRow(
+                        title = "Screen Privacy Lock",
+                        subtitle = "Blocks screenshots & hides wardrobe previews in app switcher",
+                        checked = prefs.privacyScreenShield,
+                        onCheckedChange = viewModel::setPrivacyScreenShield
+                    )
                 }
             }
 
@@ -657,11 +664,11 @@ fun ProfileYouScreen(
                                             }
                                             context.startActivity(Intent.createChooser(share, "Export Zari Data"))
                                         }.onFailure { err ->
-                                            viewModel.showBanner(err.localizedMessage ?: "Unable to launch export share sheet.")
+                                            viewModel.showBanner(safeUserErrorMessage(err, "Unable to launch export share sheet."))
                                         }
                                     }
                                     .onFailure { err ->
-                                        viewModel.showBanner(err.localizedMessage ?: "Export failed.")
+                                        viewModel.showBanner(safeUserErrorMessage(err, "Export failed."))
                                     }
                             }
                         }
@@ -721,7 +728,7 @@ fun ProfileYouScreen(
                         scope.launch {
                             viewModel.deleteAccountData()
                                 .onSuccess { onSignOutRequested() }
-                                .onFailure { viewModel.showBanner(it.localizedMessage ?: "Delete failed.") }
+                                .onFailure { viewModel.showBanner(safeUserErrorMessage(it, "Delete failed.")) }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(

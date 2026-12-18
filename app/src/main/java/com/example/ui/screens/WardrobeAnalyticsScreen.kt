@@ -26,9 +26,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.MainViewModel
 import com.example.ui.UiState
 import com.example.ui.components.AnalyticsCompositionChart
+import com.example.ui.components.CategoryWearFestiveBreakdownCard
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialTagPill
 import com.example.ui.components.EditorialTopBar
@@ -63,6 +67,15 @@ fun WardrobeAnalyticsScreen(
     val garmentsUi by viewModel.garmentsState.collectAsStateWithLifecycle()
     val garments = remember(garmentsUi) {
         (garmentsUi as? UiState.Success)?.data.orEmpty().filter { !it.archived }
+    }
+    var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
+    val filteredLedgerGarments = remember(garments, selectedCategoryFilter) {
+        val base = if (selectedCategoryFilter == null) {
+            garments
+        } else {
+            garments.filter { it.category.equals(selectedCategoryFilter, ignoreCase = true) }
+        }
+        base.sortedByDescending { it.wearCount }
     }
     val unwornList = remember(garments) {
         garments.filter { it.wearCount == 0L }.take(8)
@@ -165,6 +178,20 @@ fun WardrobeAnalyticsScreen(
                     }
                 }
 
+                item(key = "analytics_wear_festive_chart") {
+                    CategoryWearFestiveBreakdownCard(
+                        metrics = analytics.categoryWearFestiveMetrics,
+                        inspectActionLabel = if (selectedCategoryFilter == null) "Filter Ledger" else "Toggle Filter",
+                        onSelectCategory = { category ->
+                            selectedCategoryFilter = if (selectedCategoryFilter.equals(category, ignoreCase = true)) {
+                                null
+                            } else {
+                                category
+                            }
+                        }
+                    )
+                }
+
                 if (analytics.categoryBreakdown.isNotEmpty()) {
                     item(key = "analytics_balance") {
                         Column(
@@ -218,10 +245,34 @@ fun WardrobeAnalyticsScreen(
                 }
 
                 item(key = "analytics_cpw_header") {
-                    Text("COST-PER-WEAR LEDGER", style = EditorialEyebrowStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (selectedCategoryFilter == null) {
+                                "COST-PER-WEAR LEDGER"
+                            } else {
+                                "COST-PER-WEAR · ${selectedCategoryFilter!!.uppercase()}"
+                            },
+                            style = EditorialEyebrowStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (selectedCategoryFilter != null) {
+                            EditorialTagPill(
+                                text = "Clear Filter",
+                                containerColor = tokens.zariGoldContainer,
+                                contentColor = tokens.onZariGoldContainer,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { selectedCategoryFilter = null }
+                            )
+                        }
+                    }
                 }
 
-                items(garments.sortedByDescending { it.wearCount }, key = { it.id }) { g ->
+                items(filteredLedgerGarments, key = { it.id }) { g ->
                     val cpw = if (g.priceInr > 0) formatInr(g.priceInr / g.wearCount.coerceAtLeast(1L)) else "—"
                     Column(
                         modifier = Modifier

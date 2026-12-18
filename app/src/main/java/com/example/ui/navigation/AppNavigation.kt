@@ -75,15 +75,18 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import android.view.WindowManager
 import com.example.ai.ZariAiService
 import com.example.core.AppThemeMode
 import com.example.core.localizedCopy
+import com.example.core.safeUserErrorMessage
 import com.example.data.preferences.AppPreferences
 import com.example.data.preferences.UserPreferencesStore
 import com.example.data.repository.FirestoreWardrobeDataSource
 import com.example.data.repository.GuestSnapshot
 import com.example.data.repository.GuestWardrobeDataSource
 import com.example.data.repository.attemptAutoSignIn
+import com.example.data.repository.findActivity
 import com.example.data.repository.onGoogleSignInClicked
 import com.example.data.repository.signOut
 import com.example.data.repository.validateRestoredSession
@@ -162,6 +165,18 @@ fun ZariAppRoot() {
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
         AppThemeMode.LIGHT -> false
         AppThemeMode.DARK -> true
+    }
+
+    DisposableEffect(context, prefs.privacyScreenShield) {
+        val window = context.findActivity()?.window
+        if (prefs.privacyScreenShield) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
@@ -254,7 +269,7 @@ fun ZariAppRoot() {
                                 pendingMigrationNotice = "Guest wardrobe synced to your Google account."
                             } else {
                                 prefsStore.setGuestMode(false)
-                                val errMsg = result.exceptionOrNull()?.localizedMessage ?: "Cloud sync hit an error."
+                                val errMsg = safeUserErrorMessage(result.exceptionOrNull(), "Cloud sync hit an error.")
                                 pendingMigrationNotice = "Signed in, but guest items could not sync yet: $errMsg"
                             }
                             currentUser = signedInUser

@@ -11,6 +11,7 @@ import com.example.ai.StreamChunk
 import com.example.ai.ZariAiService
 import com.example.core.AppLanguage
 import com.example.core.AppThemeMode
+import com.example.core.safeUserErrorMessage
 import com.example.data.model.BlouseAtelierSelection
 import com.example.data.model.CanonicalProduct
 import com.example.data.model.CatalogData
@@ -373,7 +374,7 @@ class MainViewModel(
                 if (firestoreError == null && error is CancellationException) throw error
                 val rootError = firestoreError ?: error
                 Log.w(TAG, errorFallback, rootError)
-                emit(UiState.Error(rootError.localizedMessage ?: errorFallback))
+                emit(UiState.Error(safeUserErrorMessage(rootError, errorFallback)))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -416,6 +417,7 @@ class MainViewModel(
     fun setAiPhotoConsent(granted: Boolean) = viewModelScope.launch { prefsStore.setAiPhotoConsent(granted) }
     fun setDailyReminder(enabled: Boolean) = viewModelScope.launch { prefsStore.setDailyReminder(enabled) }
     fun setPriceAlert(enabled: Boolean) = viewModelScope.launch { prefsStore.setPriceAlert(enabled) }
+    fun setPrivacyScreenShield(enabled: Boolean) = viewModelScope.launch { prefsStore.setPrivacyScreenShield(enabled) }
 
     // --- Profile & Onboarding ---
     fun saveProfile(profile: UserProfile, onComplete: () -> Unit = {}) {
@@ -426,7 +428,7 @@ class MainViewModel(
                     onComplete()
                 }
                 .onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Unable to save profile."
+                    _statusBanner.value = safeUserErrorMessage(e, "Unable to save profile.")
                 }
         }
     }
@@ -441,7 +443,7 @@ class MainViewModel(
                     onSaved(id)
                 }
                 .onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Unable to save garment."
+                    _statusBanner.value = safeUserErrorMessage(e, "Unable to save garment.")
                 }
         }
     }
@@ -454,7 +456,7 @@ class MainViewModel(
                     onUpdated()
                 }
                 .onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Unable to update garment."
+                    _statusBanner.value = safeUserErrorMessage(e, "Unable to update garment.")
                 }
         }
     }
@@ -470,7 +472,7 @@ class MainViewModel(
                 wearCount = garment.wearCount,
                 lastWornDate = garment.lastWornDate
             ).onFailure { e ->
-                _statusBanner.value = e.localizedMessage ?: "Action failed."
+                _statusBanner.value = safeUserErrorMessage(e, "Action failed.")
             }
         }
     }
@@ -489,7 +491,7 @@ class MainViewModel(
             ).onSuccess {
                 _statusBanner.value = if (next) "${garment.name} moved to laundry." else "${garment.name} is clean and ready."
             }.onFailure { e ->
-                _statusBanner.value = e.localizedMessage ?: "Action failed."
+                _statusBanner.value = safeUserErrorMessage(e, "Action failed.")
             }
         }
     }
@@ -508,7 +510,7 @@ class MainViewModel(
             ).onSuccess {
                 _statusBanner.value = if (next) "${garment.name} archived." else "${garment.name} restored to wardrobe."
             }.onFailure { e ->
-                _statusBanner.value = e.localizedMessage ?: "Action failed."
+                _statusBanner.value = safeUserErrorMessage(e, "Action failed.")
             }
         }
     }
@@ -528,7 +530,7 @@ class MainViewModel(
             ).onSuccess {
                 _statusBanner.value = "Logged wear #$nextWear for ${garment.name}."
             }.onFailure { e ->
-                _statusBanner.value = e.localizedMessage ?: "Could not log wear."
+                _statusBanner.value = safeUserErrorMessage(e, "Could not log wear.")
             }
         }
     }
@@ -541,7 +543,7 @@ class MainViewModel(
                     onDeleted()
                 }
                 .onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Failed to remove garment."
+                    _statusBanner.value = safeUserErrorMessage(e, "Failed to remove garment.")
                 }
         }
     }
@@ -553,7 +555,7 @@ class MainViewModel(
                     _statusBanner.value = "Starter Indian & contemporary capsule added."
                 }
                 .onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Failed to add starter capsule."
+                    _statusBanner.value = safeUserErrorMessage(e, "Failed to add starter capsule.")
                 }
         }
     }
@@ -620,7 +622,7 @@ class MainViewModel(
                     onSaved(id)
                 }
                 .onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Could not save outfit."
+                    _statusBanner.value = safeUserErrorMessage(e, "Could not save outfit.")
                 }
         }
     }
@@ -659,7 +661,7 @@ class MainViewModel(
             ).onSuccess {
                 _statusBanner.value = "Logged \"${outfit.title}\" as worn today."
             }.onFailure { e ->
-                _statusBanner.value = e.localizedMessage ?: "Could not log worn outfit."
+                _statusBanner.value = safeUserErrorMessage(e, "Could not log worn outfit.")
             }
         }
     }
@@ -676,7 +678,7 @@ class MainViewModel(
     fun deleteOutfit(outfitId: String) {
         viewModelScope.launch {
             dataSource.deleteOutfit(currentUserId, outfitId)
-                .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Unable to delete outfit." }
+                .onFailure { e -> _statusBanner.value = safeUserErrorMessage(e, "Unable to delete outfit.") }
         }
     }
 
@@ -687,7 +689,7 @@ class MainViewModel(
                 outfitId = outfit.id,
                 favorite = !outfit.favorite,
                 wearCount = outfit.wearCount
-            ).onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Action failed." }
+            ).onFailure { e -> _statusBanner.value = safeUserErrorMessage(e, "Action failed.") }
         }
     }
 
@@ -720,7 +722,7 @@ class MainViewModel(
                     onSaved()
                 }
                 .onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Could not save planner entry."
+                    _statusBanner.value = safeUserErrorMessage(e, "Could not save planner entry.")
                 }
         }
     }
@@ -728,14 +730,14 @@ class MainViewModel(
     fun togglePlannerWorn(entry: PlannerEntry) {
         viewModelScope.launch {
             dataSource.markPlannerWorn(currentUserId, entry)
-                .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Could not update planner entry." }
+                .onFailure { e -> _statusBanner.value = safeUserErrorMessage(e, "Could not update planner entry.") }
         }
     }
 
     fun deletePlannerEntry(entryId: String) {
         viewModelScope.launch {
             dataSource.deletePlannerEntry(currentUserId, entryId)
-                .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Could not remove planner entry." }
+                .onFailure { e -> _statusBanner.value = safeUserErrorMessage(e, "Could not remove planner entry.") }
         }
     }
 
@@ -778,7 +780,7 @@ class MainViewModel(
                     onScheduled()
                 }
                 .onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Could not schedule festive look."
+                    _statusBanner.value = safeUserErrorMessage(e, "Could not schedule festive look.")
                 }
         }
     }
@@ -857,7 +859,7 @@ class MainViewModel(
                     onScheduled()
                 }
                 .onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Could not schedule festival."
+                    _statusBanner.value = safeUserErrorMessage(e, "Could not schedule festival.")
                 }
         }
     }
@@ -895,7 +897,7 @@ class MainViewModel(
                     onCopied()
                 }
                 .onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Unable to copy outfit."
+                    _statusBanner.value = safeUserErrorMessage(e, "Unable to copy outfit.")
                 }
         }
     }
@@ -948,7 +950,7 @@ class MainViewModel(
             if (existing != null && !alertEnabled) {
                 dataSource.deleteWishlistEntry(currentUserId, existing.id)
                     .onSuccess { _statusBanner.value = "Removed ${product.name} from wishlist." }
-                    .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Unable to remove from wishlist." }
+                    .onFailure { e -> _statusBanner.value = safeUserErrorMessage(e, "Unable to remove from wishlist.") }
             } else {
                 dataSource.saveWishlistEntry(
                     currentUserId,
@@ -970,7 +972,7 @@ class MainViewModel(
                         "Saved ${product.name} to wishlist."
                     }
                 }.onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Unable to update wishlist."
+                    _statusBanner.value = safeUserErrorMessage(e, "Unable to update wishlist.")
                 }
             }
         }
@@ -979,7 +981,7 @@ class MainViewModel(
     fun removeWishlistEntry(wishlistId: String) {
         viewModelScope.launch {
             dataSource.deleteWishlistEntry(currentUserId, wishlistId)
-                .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Unable to remove wishlist entry." }
+                .onFailure { e -> _statusBanner.value = safeUserErrorMessage(e, "Unable to remove wishlist entry.") }
         }
     }
 
@@ -1025,7 +1027,7 @@ class MainViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Blouse AI customization failed", e)
-                val reason = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "network or App Check error"
+                val reason = safeUserErrorMessage(e, "network or verification issue")
                 _blouseAiState.value = BlouseAiUiState.Error(
                     "Unable to generate AI blouse pairing ($reason). Tap Retry to try again."
                 )
@@ -1044,18 +1046,18 @@ class MainViewModel(
         val customBlouse = Garment(
             name = garmentName.take(80),
             category = GarmentCategory.ETHNIC.label,
-            subcategory = "Handloom Blouse · ${selection.cut.label}".take(40),
+            subcategory = "Handloom Blouse · ${selection.cut.label}".take(50),
             color = selection.color.name,
             colorHex = selection.color.hex,
-            fabric = "${selection.fabric.name} · ${selection.border.name}".take(60),
-            pattern = "${selection.embroidery.name} (${selection.weave.name})".take(60),
+            fabric = "${selection.fabric.name} · ${selection.border.name}".take(50),
+            pattern = "${selection.embroidery.name} (${selection.weave.name})".take(40),
             fit = selection.cut.sleeveLabel,
             occasions = listOf("Wedding", "Festive", "Ethnic", "Puja"),
             seasons = listOf("All-Season", "Festive"),
             brand = "Zari Bespoke Atelier (${selection.fabric.weaveOrigin})".take(60),
             priceInr = selection.estimatedCostInr,
             condition = "Bespoke",
-            careInstructions = aiCareTip?.take(200)
+            careInstructions = aiCareTip?.take(120)
                 ?: "Pre-washed mulmul lining · Gentle handloom steam & dry clean"
         )
         addGarment(customBlouse) { id ->
@@ -1081,7 +1083,7 @@ class MainViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "AI garment recognition failed", e)
                 _recognitionState.value = RecognitionUiState.Failed(
-                    e.localizedMessage ?: "AI recognition failed. Please fill garment attributes manually."
+                    safeUserErrorMessage(e, "AI recognition failed. Please fill garment attributes manually.")
                 )
             }
         }
@@ -1179,7 +1181,7 @@ class MainViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Zari AI chat failed", e)
-                val reason = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "network or App Check error"
+                val reason = safeUserErrorMessage(e, "network or verification error")
                 updateAssistantMessage(
                     messageId = assistantMsgId,
                     rawText = "Zari AI could not connect to Gemini ($reason). Please check your connection and tap Retry Request.",

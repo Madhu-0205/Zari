@@ -6,6 +6,7 @@ import com.example.core.OperationType
 import com.example.core.cleanupAllLocalWardrobeFiles
 import com.example.core.deleteManagedGarmentImageIfOrphaned
 import com.example.core.handleFirestoreError
+import com.example.core.sanitizeGarmentImageUri
 import com.example.data.model.CatalogData
 import com.example.data.model.FeedbackAction
 import com.example.data.model.Garment
@@ -148,12 +149,18 @@ class GuestWardrobeDataSource(
 
     override suspend fun addGarment(userId: String, garment: Garment): Result<String> {
         val id = "guest_g_${UUID.randomUUID().toString().take(8)}"
-        _garments.update { listOf(garment.copy(id = id, userId = "guest")) + it }
+        val sanitized = garment.copy(
+            id = id,
+            userId = "guest",
+            imageUri = sanitizeGarmentImageUri(garment.imageUri)
+        )
+        _garments.update { listOf(sanitized) + it }
         return Result.success(id)
     }
 
     override suspend fun updateGarment(userId: String, garment: Garment): Result<Unit> {
-        _garments.update { list -> list.map { if (it.id == garment.id) garment else it } }
+        val sanitized = garment.copy(imageUri = sanitizeGarmentImageUri(garment.imageUri))
+        _garments.update { list -> list.map { if (it.id == garment.id) sanitized else it } }
         return Result.success(Unit)
     }
 
@@ -348,8 +355,11 @@ class FirestoreWardrobeDataSource(
     private val auth = Firebase.auth
 
     private fun requireUserId(expectedUserId: String): String {
-        val uid = auth.currentUser?.uid
+        val user = auth.currentUser
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+        check(!user.isAnonymous) { "Anonymous sessions are not permitted to access cloud storage." }
+        val uid = user.uid
+        require(isValidFirestoreId(uid)) { "Invalid user identifier." }
         check(uid == expectedUserId) { "Signed-in user changed; refusing cross-user operation." }
         return uid
     }
@@ -462,7 +472,7 @@ class FirestoreWardrobeDataSource(
         val path = "users/$userId/garments/${garment.id}"
         return try {
             val uid = requireUserId(userId)
-            require(garment.id.isNotBlank()) { "Garment ID must not be blank" }
+            require(isValidFirestoreId(garment.id)) { "Invalid garment ID" }
             db.collection("users").document(uid).collection("garments").document(garment.id)
                 .update(garment.toEditMap())
                 .await()
@@ -487,7 +497,7 @@ class FirestoreWardrobeDataSource(
         val path = "users/$userId/garments/$garmentId"
         return try {
             val uid = requireUserId(userId)
-            require(garmentId.isNotBlank()) { "Garment ID must not be blank" }
+            require(isValidFirestoreId(garmentId)) { "Invalid garment ID" }
             db.collection("users").document(uid).collection("garments").document(garmentId)
                 .update(
                     mapOf(
@@ -709,6 +719,7 @@ class FirestoreWardrobeDataSource(
         val path = "users/$userId/wishlist/$wishlistId"
         return try {
             val uid = requireUserId(userId)
+            require(isValidFirestoreId(wishlistId)) { "Invalid wishlist ID" }
             db.collection("users").document(uid).collection("wishlist").document(wishlistId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
