@@ -1452,33 +1452,87 @@ object OutfitEngine {
      * or cultural festival, highlighting clean closet matches, laundry blockers, and artisan pieces
      * from Zari catalog to complete the silhouette.
      */
+    private data class IndexedFestiveGarment(
+        val garment: Garment,
+        val wearStyle: WearStyleCategory,
+        val searchHaystack: String
+    )
+
     fun suggestWardrobeForFestiveEvent(
         event: FestiveCalendarEvent,
         wardrobe: List<Garment>,
         catalog: List<CanonicalProduct> = CatalogData.products
     ): FestiveWardrobeSuggestion {
-        val active = wardrobe.filter { !it.archived }
-        val targetColorHexes = event.recommendedColors.map { it.second }
+        val groupedByCategory = buildFestiveGarmentIndex(wardrobe)
+        val catalogById = catalog.associateBy { it.id }
+        return suggestWardrobeForFestiveEventIndexed(
+            event = event,
+            groupedByCategory = groupedByCategory,
+            catalog = catalog,
+            catalogById = catalogById
+        )
+    }
 
-        fun scoreGarment(garment: Garment): Int {
+    fun buildFestiveSuggestions(
+        events: List<FestiveCalendarEvent>,
+        wardrobe: List<Garment>,
+        catalog: List<CanonicalProduct> = CatalogData.products
+    ): List<FestiveWardrobeSuggestion> {
+        if (events.isEmpty()) return emptyList()
+        val groupedByCategory = buildFestiveGarmentIndex(wardrobe)
+        val catalogById = catalog.associateBy { it.id }
+        return events.map { event ->
+            suggestWardrobeForFestiveEventIndexed(
+                event = event,
+                groupedByCategory = groupedByCategory,
+                catalog = catalog,
+                catalogById = catalogById
+            )
+        }
+    }
+
+    private fun buildFestiveGarmentIndex(wardrobe: List<Garment>): Map<String, List<IndexedFestiveGarment>> {
+        return wardrobe
+            .asSequence()
+            .filter { !it.archived }
+            .map { garment ->
+                val haystack = buildString {
+                    append(garment.name).append(' ')
+                    append(garment.subcategory).append(' ')
+                    append(garment.fabric).append(' ')
+                    append(garment.color).append(' ')
+                    append(garment.brand).append(' ')
+                    garment.occasions.forEach { append(it).append(' ') }
+                }.lowercase()
+                IndexedFestiveGarment(
+                    garment = garment,
+                    wearStyle = garment.wearStyleCategory(),
+                    searchHaystack = haystack
+                )
+            }
+            .groupBy { it.garment.category }
+    }
+
+    private fun suggestWardrobeForFestiveEventIndexed(
+        event: FestiveCalendarEvent,
+        groupedByCategory: Map<String, List<IndexedFestiveGarment>>,
+        catalog: List<CanonicalProduct>,
+        catalogById: Map<String, CanonicalProduct>
+    ): FestiveWardrobeSuggestion {
+        val targetColorHexes = event.recommendedColors.map { it.second }
+        val normalizedHints = event.keywordHints.map { it.lowercase() }
+
+        fun scoreIndexed(item: IndexedFestiveGarment): Int {
+            val garment = item.garment
             var score = 0
             if (!garment.inLaundry) score += 40
-            val style = garment.wearStyleCategory()
-            if (style == event.preferredWearStyle) {
+            if (item.wearStyle == event.preferredWearStyle) {
                 score += 28
-            } else if (style == WearStyleCategory.ETHNIC || style == WearStyleCategory.FUSION) {
+            } else if (item.wearStyle == WearStyleCategory.ETHNIC || item.wearStyle == WearStyleCategory.FUSION) {
                 score += 14
             }
-            val haystack = buildString {
-                append(garment.name).append(' ')
-                append(garment.subcategory).append(' ')
-                append(garment.fabric).append(' ')
-                append(garment.color).append(' ')
-                append(garment.brand).append(' ')
-                append(garment.occasions.joinToString(" "))
-            }.lowercase()
-            event.keywordHints.forEach { hint ->
-                if (hint.lowercase() in haystack) score += 12
+            normalizedHints.forEach { hint ->
+                if (hint in item.searchHaystack) score += 12
             }
             if (targetColorHexes.any { isColorCompatible(garment.colorHex, it) }) {
                 score += 8
@@ -1488,9 +1542,20 @@ object OutfitEngine {
         }
 
         fun pickForCategories(categories: Set<String>, excludeIds: Set<String> = emptySet()): Garment? {
-            return active
-                .filter { it.category in categories && it.id !in excludeIds }
-                .maxByOrNull(::scoreGarment)
+            var best: Garment? = null
+            var bestScore = Int.MIN_VALUE
+            categories.forEach { cat ->
+                groupedByCategory[cat]?.forEach { indexed ->
+                    if (indexed.garment.id !in excludeIds) {
+                        val s = scoreIndexed(indexed)
+                        if (s > bestScore) {
+                            bestScore = s
+                            best = indexed.garment
+                        }
+                    }
+                }
+            }
+            return best
         }
 
         val anchor = pickForCategories(
@@ -1530,7 +1595,6 @@ object OutfitEngine {
             if (accessory == null) add(GarmentCategory.ACCESSORIES)
         }
 
-        val catalogById = catalog.associateBy { it.id }
         val prioritizedCatalog = event.suggestedProductIds
             .mapNotNull { catalogById[it] }
             .sortedByDescending { prod ->
@@ -1596,14 +1660,6 @@ object OutfitEngine {
             curatedExplanation = explanation,
             curatedOutfit = outfit
         )
-    }
-
-    fun buildFestiveSuggestions(
-        events: List<FestiveCalendarEvent>,
-        wardrobe: List<Garment>,
-        catalog: List<CanonicalProduct> = CatalogData.products
-    ): List<FestiveWardrobeSuggestion> = events.map { event ->
-        suggestWardrobeForFestiveEvent(event, wardrobe, catalog)
     }
 
     private data class QuadValue(

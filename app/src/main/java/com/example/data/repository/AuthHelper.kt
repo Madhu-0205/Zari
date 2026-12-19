@@ -9,10 +9,14 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.BuildConfig
 import com.example.R
+import com.example.core.AppRateLimits
+import com.example.core.RateLimitDecision
 import com.example.core.generateAuthNoncePair
 import com.example.core.safeUserErrorMessage
 import com.example.core.validateGoogleIdTokenClaims
+import com.example.data.model.isValidFirestoreId
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -21,6 +25,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -29,8 +34,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val AUTH_TAG = "Auth"
+private val signInInFlight = AtomicBoolean(false)
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -38,9 +45,18 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+fun isVerifiedGoogleSession(user: FirebaseUser?): Boolean {
+    if (user == null) return false
+    if (user.uid.isBlank() || !isValidFirestoreId(user.uid)) return false
+    if (user.isAnonymous) return false
+    if (user.providerData.any { it.providerId == "anonymous" }) return false
+    if (!user.email.isNullOrBlank() && !user.isEmailVerified) return false
+    return true
+}
+
 suspend fun validateRestoredSession(credentialManager: CredentialManager): Boolean {
     val user = Firebase.auth.currentUser ?: return false
-    if (user.uid.isBlank() || user.isAnonymous) {
+    if (!isVerifiedGoogleSession(user)) {
         clearInvalidSession(credentialManager)
         return false
     }
@@ -48,19 +64,27 @@ suspend fun validateRestoredSession(credentialManager: CredentialManager): Boole
         user.getIdToken(true).await()
         user.reload().await()
         val refreshed = Firebase.auth.currentUser
-        refreshed != null && refreshed.uid.isNotBlank() && !refreshed.isAnonymous
+        val valid = isVerifiedGoogleSession(refreshed)
+        if (!valid) {
+            clearInvalidSession(credentialManager)
+        }
+        valid
     } catch (e: CancellationException) {
         throw e
     } catch (e: FirebaseAuthInvalidUserException) {
-        Log.w(AUTH_TAG, "Restored session user is no longer valid (${e.errorCode}); signing out.")
+        if (BuildConfig.DEBUG) {
+            Log.w(AUTH_TAG, "Restored session user is no longer valid (${e.errorCode}); signing out.")
+        }
         clearInvalidSession(credentialManager)
         false
     } catch (e: FirebaseAuthInvalidCredentialsException) {
-        Log.w(AUTH_TAG, "Restored session credentials are invalid/revoked (${e.errorCode}); signing out.")
+        if (BuildConfig.DEBUG) {
+            Log.w(AUTH_TAG, "Restored session credentials are invalid/revoked (${e.errorCode}); signing out.")
+        }
         clearInvalidSession(credentialManager)
         false
     } catch (_: FirebaseNetworkException) {
-        // Offline launch: preserve cached Firebase session while offline
+        // Offline launch: preserve cached verified Firebase session while offline
         true
     } catch (e: Exception) {
         val msg = e.message.orEmpty()
@@ -69,7 +93,9 @@ suspend fun validateRestoredSession(credentialManager: CredentialManager): Boole
             msg.contains("INVALID_REFRESH_TOKEN", true) ||
             msg.contains("USER_NOT_FOUND", true)
         ) {
-            Log.w(AUTH_TAG, "Restored session invalidated by auth backend; clearing session.")
+            if (BuildConfig.DEBUG) {
+                Log.w(AUTH_TAG, "Restored session invalidated by auth backend; clearing session.")
+            }
             clearInvalidSession(credentialManager)
             false
         } else {
@@ -84,9 +110,12 @@ private suspend fun clearInvalidSession(credentialManager: CredentialManager) {
         try {
             credentialManager.clearCredentialState(ClearCredentialStateRequest())
         } catch (e: Exception) {
-            Log.w(AUTH_TAG, "Failed to clear stale credential state: ${e.message}")
+            if (BuildConfig.DEBUG) {
+                Log.w(AUTH_TAG, "Failed to clear stale credential state: ${e.message}")
+            }
         } finally {
             Firebase.auth.signOut()
+            AppRateLimits.shared.resetAll()
         }
     }
 }
@@ -137,15 +166,18 @@ fun attemptAutoSignIn(
                     expectedHashedNonce = hashedNonce
                 )
                 if (!check.isValid) {
-                    Log.w(AUTH_TAG, "Rejected Google ID token during auto sign-in: ${check.failureReason}")
+                    if (BuildConfig.DEBUG) {
+                        Log.w(AUTH_TAG, "Rejected Google ID token during auto sign-in: ${check.failureReason}")
+                    }
                     onUnauthenticated()
                     return@launch
                 }
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 val signedIn = Firebase.auth.currentUser
-                if (signedIn != null && !signedIn.isAnonymous) {
+                if (isVerifiedGoogleSession(signedIn)) {
                     onAuthSuccess()
                 } else {
+                    clearInvalidSession(credentialManager)
                     onUnauthenticated()
                 }
             } else {
@@ -167,13 +199,28 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
+    if (!signInInFlight.compareAndSet(false, true)) {
+        onAuthError("Google Sign-In is already in progress.")
+        return
+    }
+    when (val limit = AppRateLimits.shared.authSignIn.tryAcquire()) {
+        is RateLimitDecision.Blocked -> {
+            signInInFlight.set(false)
+            onAuthError("Too many sign-in attempts. Please wait ${limit.retryAfterSeconds}s and try again.")
+            return
+        }
+        is RateLimitDecision.Allowed -> Unit
+    }
+
     val activity = context.findActivity() ?: run {
+        signInInFlight.set(false)
         onAuthError("Unable to launch Google Sign-In without an Activity context.")
         return
     }
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
+        signInInFlight.set(false)
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
         return
     }
@@ -196,29 +243,39 @@ fun onGoogleSignInClicked(
                     expectedHashedNonce = hashedNonce
                 )
                 if (!check.isValid) {
-                    Log.w(AUTH_TAG, "Rejected Google ID token on sign-in: ${check.failureReason}")
+                    if (BuildConfig.DEBUG) {
+                        Log.w(AUTH_TAG, "Rejected Google ID token on sign-in: ${check.failureReason}")
+                    }
                     onAuthError(check.failureReason ?: "Invalid Google Sign-In token.")
                     return@launch
                 }
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 val signedIn = Firebase.auth.currentUser
-                if (signedIn != null && !signedIn.isAnonymous) {
+                if (isVerifiedGoogleSession(signedIn)) {
                     onAuthSuccess()
                 } else {
                     clearInvalidSession(credentialManager)
-                    onAuthError("Sign-in succeeded without a verified Google account session.")
+                    onAuthError("Sign-in requires a verified Google email session.")
                 }
             } else {
                 onAuthError("Unexpected credential type returned.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            if (BuildConfig.DEBUG) {
+                Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            }
             onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(AUTH_TAG, "Google Sign-In failed", e)
+            if (BuildConfig.DEBUG) {
+                Log.e(AUTH_TAG, "Google Sign-In failed", e)
+            } else {
+                Log.e(AUTH_TAG, "Google Sign-In failed (${e.javaClass.simpleName})")
+            }
             onAuthError(safeUserErrorMessage(e, "Google Sign-In failed. Please try again."))
+        } finally {
+            signInInFlight.set(false)
         }
     }
 }
@@ -226,16 +283,21 @@ fun onGoogleSignInClicked(
 fun signOut(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
+    onBeforeFirebaseSignOut: suspend () -> Unit = {},
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
         withContext(NonCancellable) {
+            runCatching { onBeforeFirebaseSignOut() }
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
-                Log.w(AUTH_TAG, "Failed to clear credential state: ${e.message}")
+                if (BuildConfig.DEBUG) {
+                    Log.w(AUTH_TAG, "Failed to clear credential state: ${e.message}")
+                }
             } finally {
                 Firebase.auth.signOut()
+                AppRateLimits.shared.resetAll()
                 onSignOutComplete()
             }
         }

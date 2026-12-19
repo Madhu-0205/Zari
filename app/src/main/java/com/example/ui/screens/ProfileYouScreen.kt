@@ -782,6 +782,11 @@ fun ProfileYouScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
+                text = "• Offline wardrobe snapshots and local encryption keys are protected with AES-256 encryption via EncryptedSharedPreferences and an encrypted Room database.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
                 text = "• Zari AI sends garment attributes or selected photos to Gemini only when you invoke styling or photo auto-tagging.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

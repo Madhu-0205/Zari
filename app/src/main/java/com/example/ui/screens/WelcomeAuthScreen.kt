@@ -27,10 +27,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,7 +71,8 @@ import com.example.ui.theme.LocalAtelierTokens
 fun WelcomeAuthScreen(
     reducedMotion: Boolean,
     onAuthSuccess: () -> Unit,
-    onExploreAsGuest: () -> Unit
+    onExploreAsGuest: () -> Unit,
+    onReplayIntro: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -114,19 +117,51 @@ fun WelcomeAuthScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ZariWordmark(modifier = Modifier.weight(1f))
-                        Surface(
-                            color = tokens.zariGoldContainer,
-                            shape = RoundedCornerShape(4.dp),
-                            border = BorderStroke(0.75.dp, tokens.goldHairlineBorder)
-                        ) {
-                            Text(
-                                text = "ATELIER IV",
-                                style = EditorialEyebrowStyle,
-                                color = tokens.onZariGoldContainer,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
+                        if (onReplayIntro != null) {
+                            Surface(
+                                onClick = onReplayIntro,
+                                color = Color(0xFF090909),
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(0.75.dp, tokens.goldHairlineBorder),
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .testTag("welcome_replay_intro_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PlayCircleOutline,
+                                        contentDescription = "Replay Zari Logo Animation",
+                                        tint = tokens.zariGold,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "BRAND FILM",
+                                        style = EditorialEyebrowStyle,
+                                        color = tokens.zariGold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        } else {
+                            Surface(
+                                color = tokens.zariGoldContainer,
+                                shape = RoundedCornerShape(4.dp),
+                                border = BorderStroke(0.75.dp, tokens.goldHairlineBorder)
+                            ) {
+                                Text(
+                                    text = "INDIAN HERITAGE",
+                                    style = EditorialEyebrowStyle,
+                                    color = tokens.onZariGoldContainer,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                     }
 

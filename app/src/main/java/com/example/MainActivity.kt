@@ -10,8 +10,8 @@ import com.example.ui.navigation.ZariAppRoot
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         configureAppCheck(this, intent)
+        enableEdgeToEdge()
         setContent {
             ZariAppRoot()
         }

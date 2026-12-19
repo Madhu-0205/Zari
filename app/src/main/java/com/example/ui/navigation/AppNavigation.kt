@@ -78,10 +78,13 @@ import androidx.navigation.navArgument
 import android.view.WindowManager
 import com.example.ai.ZariAiService
 import com.example.core.AppThemeMode
+import com.example.core.cleanupTransientLocalCaches
 import com.example.core.localizedCopy
 import com.example.core.safeUserErrorMessage
+import com.example.data.local.EncryptedOfflineCacheStore
 import com.example.data.preferences.AppPreferences
 import com.example.data.preferences.UserPreferencesStore
+import com.example.data.repository.EncryptedOfflineWardrobeDataSource
 import com.example.data.repository.FirestoreWardrobeDataSource
 import com.example.data.repository.GuestSnapshot
 import com.example.data.repository.GuestWardrobeDataSource
@@ -94,7 +97,8 @@ import com.example.ui.MainViewModel
 import com.example.ui.UiState
 import com.example.ui.components.EditorialErrorState
 import com.example.ui.components.EditorialSkeletonLoading
-import com.example.ui.components.ZariWordmark
+import com.example.ui.components.ZariBrandLoadingScreen
+import com.example.ui.components.ZariLogoIntroOverlay
 import com.example.ui.screens.AddGarmentScreen
 import com.example.ui.screens.AiSaathiScreen
 import com.example.ui.screens.DiscoverScreen
@@ -115,8 +119,11 @@ import com.example.ui.theme.ZariTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 object AppRoutes {
     const val TODAY = "today"
@@ -185,8 +192,10 @@ fun ZariAppRoot() {
     var pendingMigrationSnapshot by remember { mutableStateOf<GuestSnapshot?>(null) }
     var pendingMigrationNotice by remember { mutableStateOf<String?>(null) }
     var isBootstrappingAuth by remember { mutableStateOf(true) }
+    var showBrandIntro by remember { mutableStateOf(true) }
 
     val guestDataSource = remember { GuestWardrobeDataSource(context.applicationContext) }
+    val offlineCacheStore = remember(context) { EncryptedOfflineCacheStore.getInstance(context.applicationContext) }
     val aiService = remember { ZariAiService() }
 
     DisposableEffect(Unit) {
@@ -304,55 +313,47 @@ fun ZariAppRoot() {
             reducedMotion = prefs.reducedMotion,
             compactWidth = compactWidth
         ) {
-            when {
-                isBootstrappingAuth || (currentUser != null && (isMigratingGuest || pendingMigrationSnapshot != null)) -> {
-                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            ZariWordmark()
-                            Spacer(Modifier.height(22.dp))
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(28.dp),
-                                color = LocalAtelierTokens.current.zariGold,
-                                strokeWidth = 2.5.dp
-                            )
-                            if (isMigratingGuest || pendingMigrationSnapshot != null) {
-                                Spacer(Modifier.height(14.dp))
-                                Text(
-                                    text = "Syncing your wardrobe to Google Cloud...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+            Box(modifier = Modifier.fillMaxSize()) {
+                when {
+                    isBootstrappingAuth || (currentUser != null && (isMigratingGuest || pendingMigrationSnapshot != null)) -> {
+                        ZariBrandLoadingScreen(
+                            statusMessage = if (isMigratingGuest || pendingMigrationSnapshot != null) {
+                                "Syncing your wardrobe to Google Cloud..."
+                            } else {
+                                null
                             }
-                        }
+                        )
                     }
-                }
 
-                currentUser == null && !isGuestMode -> {
-                    WelcomeAuthScreen(
-                        reducedMotion = prefs.reducedMotion,
-                        onAuthSuccess = {
-                            scope.launch { prefsStore.setGuestMode(false) }
-                            currentUser = Firebase.auth.currentUser
-                        },
-                        onExploreAsGuest = {
-                            scope.launch { prefsStore.setGuestMode(true) }
-                            isGuestMode = true
-                        }
-                    )
-                }
+                    currentUser == null && !isGuestMode -> {
+                        WelcomeAuthScreen(
+                            reducedMotion = prefs.reducedMotion,
+                            onAuthSuccess = {
+                                scope.launch { prefsStore.setGuestMode(false) }
+                                currentUser = Firebase.auth.currentUser
+                            },
+                            onExploreAsGuest = {
+                                scope.launch { prefsStore.setGuestMode(true) }
+                                isGuestMode = true
+                            },
+                            onReplayIntro = { showBrandIntro = true }
+                        )
+                    }
 
-                else -> {
+                    else -> {
                     val activeUid = currentUser?.uid ?: "guest"
                     val sessionKey = if (currentUser != null) "cloud_$activeUid" else "guest_session"
 
                     key(sessionKey) {
                         val dataSource = remember(sessionKey) {
-                            if (currentUser != null) FirestoreWardrobeDataSource(context.applicationContext)
-                            else guestDataSource
+                            if (currentUser != null) {
+                                EncryptedOfflineWardrobeDataSource(
+                                    remote = FirestoreWardrobeDataSource(context.applicationContext),
+                                    cache = offlineCacheStore
+                                )
+                            } else {
+                                guestDataSource
+                            }
                         }
                         val viewModel: MainViewModel = viewModel(
                             key = sessionKey,
@@ -431,13 +432,34 @@ fun ZariAppRoot() {
                                         prefs = prefs,
                                         onLinkGoogleAccount = startGuestToGoogleLink,
                                         onSignOutRequested = {
-                                            scope.launch { prefsStore.setGuestMode(false) }
+                                            val signingOutUid = activeUid
                                             if (viewModel.isGuest) {
-                                                isGuestMode = false
-                                            } else {
-                                                signOut(credentialManager, scope) {
-                                                    currentUser = null
+                                                scope.launch {
+                                                    withContext(NonCancellable) {
+                                                        withContext(Dispatchers.IO) {
+                                                            prefsStore.setGuestMode(false)
+                                                        }
+                                                        cleanupTransientLocalCaches(context)
+                                                    }
+                                                    isGuestMode = false
                                                 }
+                                            } else {
+                                                signOut(
+                                                    credentialManager = credentialManager,
+                                                    scope = scope,
+                                                    onBeforeFirebaseSignOut = {
+                                                        withContext(Dispatchers.IO) {
+                                                            prefsStore.setGuestMode(false)
+                                                            if (signingOutUid != "guest") {
+                                                                runCatching { offlineCacheStore.clearUserCache(signingOutUid) }
+                                                            }
+                                                        }
+                                                        cleanupTransientLocalCaches(context)
+                                                    },
+                                                    onSignOutComplete = {
+                                                        currentUser = null
+                                                    }
+                                                )
                                             }
                                         }
                                     )
@@ -446,6 +468,13 @@ fun ZariAppRoot() {
                         }
                     }
                 }
+            }
+
+                ZariLogoIntroOverlay(
+                    visible = showBrandIntro,
+                    reducedMotion = prefs.reducedMotion,
+                    onIntroFinished = { showBrandIntro = false }
+                )
             }
         }
     }

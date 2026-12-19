@@ -3,7 +3,6 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -80,6 +79,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.core.ZariImageLoader
+import com.example.core.deleteManagedGarmentImageIfOrphaned
+import com.example.core.loadDownsampledBitmapFromUri
+import com.example.core.saveSanitizedGarmentImageToInternal
 import com.example.data.model.Garment
 import com.example.data.model.GarmentCategory
 import com.example.data.model.WearStyleCategory
@@ -96,7 +98,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
 private val colorSwatches = listOf(
@@ -356,8 +357,16 @@ fun AddGarmentScreen(
         if (uri != null) {
             scope.launch {
                 isProcessingPhoto = true
-                val saved = withContext(Dispatchers.IO) { copyAndCompressImageToInternal(context, uri) }
+                val previousUri = imageUri?.toString()
+                val saved = withContext(Dispatchers.IO) { saveSanitizedGarmentImageToInternal(context, uri) }
                 if (saved != null) {
+                    if (!previousUri.isNullOrBlank()) {
+                        deleteManagedGarmentImageIfOrphaned(
+                            context = context,
+                            imageUri = previousUri,
+                            remainingImageUris = existingGarments.map { it.imageUri }
+                        )
+                    }
                     imageUri = saved
                     permissionNotice = null
                 } else {
@@ -379,12 +388,20 @@ fun AddGarmentScreen(
         if (success && capture != null) {
             scope.launch {
                 isProcessingPhoto = true
+                val previousUri = imageUri?.toString()
                 val saved = withContext(Dispatchers.IO) {
-                    val compressed = copyAndCompressImageToInternal(context, capture)
+                    val compressed = saveSanitizedGarmentImageToInternal(context, capture)
                     tempFile?.delete()
                     compressed
                 }
                 if (saved != null) {
+                    if (!previousUri.isNullOrBlank()) {
+                        deleteManagedGarmentImageIfOrphaned(
+                            context = context,
+                            imageUri = previousUri,
+                            remainingImageUris = existingGarments.map { it.imageUri }
+                        )
+                    }
                     imageUri = saved
                     permissionNotice = null
                 } else {
@@ -1071,48 +1088,4 @@ private fun createCaptureTarget(context: Context): Pair<File, Uri> {
     val file = File(dir, "garment_${System.currentTimeMillis()}.jpg")
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     return file to uri
-}
-
-private fun copyAndCompressImageToInternal(context: Context, sourceUri: Uri): Uri? {
-    return try {
-        val rawBitmap = loadDownsampledBitmapFromUri(context, sourceUri, maxDim = 1280) ?: return null
-        val maxDim = 1280
-        val scaled = if (rawBitmap.width > maxDim || rawBitmap.height > maxDim) {
-            val ratio = maxDim.toFloat() / maxOf(rawBitmap.width, rawBitmap.height).toFloat()
-            Bitmap.createScaledBitmap(
-                rawBitmap,
-                (rawBitmap.width * ratio).toInt().coerceAtLeast(1),
-                (rawBitmap.height * ratio).toInt().coerceAtLeast(1),
-                true
-            )
-        } else rawBitmap
-
-        val dir = File(context.filesDir, "wardrobe").apply { mkdirs() }
-        val outFile = File(dir, "g_${System.currentTimeMillis()}.jpg")
-        FileOutputStream(outFile).use { fos ->
-            scaled.compress(Bitmap.CompressFormat.JPEG, 86, fos)
-        }
-        Uri.fromFile(outFile)
-    } catch (_: Exception) {
-        null
-    }
-}
-
-private fun loadDownsampledBitmapFromUri(context: Context, uri: Uri, maxDim: Int): Bitmap? {
-    return try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, bounds)
-        }
-        var sampleSize = 1
-        while ((bounds.outWidth / sampleSize) > maxDim * 2 || (bounds.outHeight / sampleSize) > maxDim * 2) {
-            sampleSize *= 2
-        }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize.coerceAtLeast(1) }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, opts)
-        }
-    } catch (_: Exception) {
-        null
-    }
 }

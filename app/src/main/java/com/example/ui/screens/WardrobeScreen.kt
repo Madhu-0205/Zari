@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,12 +58,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -68,7 +76,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.localizedCopy
 import com.example.data.model.GarmentCategory
 import com.example.data.model.WearStyleCategory
+import com.example.domain.OutfitEngine
 import com.example.domain.SustainabilityEngine
+import kotlinx.coroutines.delay
 import com.example.ui.MainViewModel
 import com.example.ui.UiState
 import com.example.ui.components.AccessoryMatchPanel
@@ -106,10 +116,71 @@ private enum class WardrobeShelf(val label: String) {
 
 private enum class WardrobeSort(val label: String) {
     RECENT("Recent"),
+    FESTIVE_DESC("Festive Fit"),
     MOST_WORN("Most Worn"),
     LEAST_WORN("Least Worn"),
     PRICE_DESC("Value High-Low"),
     ECO_DESC("Eco Rating")
+}
+
+private enum class FestiveSuitabilityFilter(
+    val label: String,
+    val testTag: String
+) {
+    ALL("All", "wardrobe_festive_filter_all"),
+    CELEBRATION_READY("Celebration Ready", "wardrobe_festive_filter_celebration"),
+    FESTIVE_BLEND("Festive Blend", "wardrobe_festive_filter_blend"),
+    EVERYDAY_WEAR("Everyday", "wardrobe_festive_filter_everyday");
+
+    fun matchesScore(score: Int): Boolean = when (this) {
+        ALL -> true
+        CELEBRATION_READY -> score >= 70
+        FESTIVE_BLEND -> score in 45..69
+        EVERYDAY_WEAR -> score < 45
+    }
+}
+
+@Composable
+private fun StaggeredWardrobeGridItem(
+    staggerIndex: Int,
+    animationEpoch: Int,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val progress = remember(animationEpoch) {
+        Animatable(if (reducedMotion || animationEpoch == 0) 1f else 0f)
+    }
+
+    LaunchedEffect(animationEpoch, reducedMotion) {
+        if (reducedMotion || animationEpoch == 0) {
+            progress.snapTo(1f)
+        } else {
+            progress.snapTo(0f)
+            val cappedDelayMs = (staggerIndex.coerceIn(0, 7)) * 38L
+            if (cappedDelayMs > 0L) delay(cappedDelayMs)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier.graphicsLayer {
+            val t = progress.value
+            alpha = t.coerceIn(0f, 1f)
+            translationY = (1f - t) * 20.dp.toPx()
+            val scale = 0.94f + (0.06f * t)
+            scaleX = scale
+            scaleY = scale
+        }
+    ) {
+        content()
+    }
 }
 
 private fun categoryOrganizerDisplayTitle(cat: GarmentCategory): String = when (cat) {
@@ -159,6 +230,8 @@ fun WardrobeScreen(
     var selectedBlouseWeaveId by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var selectedWearStyle by remember { mutableStateOf(WearStyleFilter.ALL) }
+    var selectedFestiveFilter by remember { mutableStateOf(FestiveSuitabilityFilter.ALL) }
+    var filterAnimationEpoch by remember { mutableIntStateOf(0) }
     var selectedCategory by remember { mutableStateOf("All") }
     var selectedShelf by remember { mutableStateOf(WardrobeShelf.ALL) }
     var selectedSeason by remember { mutableStateOf("All") }
@@ -486,11 +559,34 @@ fun WardrobeScreen(
                 val ecoCertifiedCount = remember(ecoRatingsById) {
                     ecoRatingsById.values.count { it.isEcoCertified }
                 }
-                val filtered = remember(shelfScoped, query, selectedWearStyle, selectedCategory, selectedSeason, ecoOnly, sortBy) {
+                val festiveScoresById = remember(shelfScoped) {
+                    shelfScoped.associate { g -> g.id to OutfitEngine.garmentFestiveSuitabilityScore(g) }
+                }
+                val festiveCounts = remember(festiveScoresById) {
+                    FestiveSuitabilityFilter.entries.associateWith { tier ->
+                        if (tier == FestiveSuitabilityFilter.ALL) {
+                            festiveScoresById.size
+                        } else {
+                            festiveScoresById.values.count { score -> tier.matchesScore(score) }
+                        }
+                    }
+                }
+                val filtered = remember(
+                    shelfScoped,
+                    query,
+                    selectedWearStyle,
+                    selectedFestiveFilter,
+                    selectedCategory,
+                    selectedSeason,
+                    ecoOnly,
+                    sortBy
+                ) {
                     shelfScoped
                         .filter { g ->
                             val matchesWearStyle = selectedWearStyle.styleCategory == null ||
                                 g.wearStyleCategory() == selectedWearStyle.styleCategory
+                            val festiveScore = festiveScoresById[g.id] ?: 0
+                            val matchesFestive = selectedFestiveFilter.matchesScore(festiveScore)
                             val matchesCat = selectedCategory == "All" || g.category == selectedCategory
                             val matchesSeason = selectedSeason == "All" || g.seasons.any { it.equals(selectedSeason, true) }
                             val matchesEco = !ecoOnly || (ecoRatingsById[g.id]?.isEcoCertified == true)
@@ -501,11 +597,12 @@ fun WardrobeScreen(
                                 g.fabric.contains(query, true) ||
                                 g.subcategory.contains(query, true) ||
                                 g.wearStyleCategory().label.contains(query, true)
-                            matchesWearStyle && matchesCat && matchesSeason && matchesEco && matchesQuery
+                            matchesWearStyle && matchesFestive && matchesCat && matchesSeason && matchesEco && matchesQuery
                         }
                         .let { list ->
                             when (sortBy) {
                                 WardrobeSort.RECENT -> list
+                                WardrobeSort.FESTIVE_DESC -> list.sortedByDescending { festiveScoresById[it.id] ?: 0 }
                                 WardrobeSort.MOST_WORN -> list.sortedByDescending { it.wearCount }
                                 WardrobeSort.LEAST_WORN -> list.sortedBy { it.wearCount }
                                 WardrobeSort.PRICE_DESC -> list.sortedByDescending { it.priceInr }
@@ -516,6 +613,7 @@ fun WardrobeScreen(
 
                 val hasActiveFilters = query.isNotBlank() ||
                     selectedWearStyle != WearStyleFilter.ALL ||
+                    selectedFestiveFilter != FestiveSuitabilityFilter.ALL ||
                     selectedCategory != "All" ||
                     selectedShelf != WardrobeShelf.ALL ||
                     selectedSeason != "All" ||
@@ -524,10 +622,12 @@ fun WardrobeScreen(
                 fun resetFilters() {
                     query = ""
                     selectedWearStyle = WearStyleFilter.ALL
+                    selectedFestiveFilter = FestiveSuitabilityFilter.ALL
                     selectedCategory = "All"
                     selectedShelf = WardrobeShelf.ALL
                     selectedSeason = "All"
                     ecoOnly = false
+                    filterAnimationEpoch++
                 }
 
                 Box(
@@ -948,12 +1048,61 @@ fun WardrobeScreen(
                                     }
                                 }
 
+                                // Festive Suitability Tier Filter: All / Celebration Ready / Festive Blend / Everyday
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "FESTIVE SUITABILITY",
+                                            style = EditorialEyebrowStyle,
+                                            color = tokens.zariGold
+                                        )
+                                        if (selectedFestiveFilter != FestiveSuitabilityFilter.ALL) {
+                                            Text(
+                                                text = selectedFestiveFilter.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.cobaltAccent
+                                            )
+                                        }
+                                    }
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("wardrobe_festive_filter_row")
+                                    ) {
+                                        items(FestiveSuitabilityFilter.entries, key = { it.name }) { tier ->
+                                            val count = festiveCounts[tier] ?: 0
+                                            EditorialSelectableChip(
+                                                label = "${tier.label} ($count)",
+                                                selected = selectedFestiveFilter == tier,
+                                                onClick = {
+                                                    if (selectedFestiveFilter != tier) {
+                                                        selectedFestiveFilter = tier
+                                                        filterAnimationEpoch++
+                                                    } else if (tier != FestiveSuitabilityFilter.ALL) {
+                                                        selectedFestiveFilter = FestiveSuitabilityFilter.ALL
+                                                        filterAnimationEpoch++
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag(tier.testTag)
+                                            )
+                                        }
+                                    }
+                                }
+
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     item("eco_filter_chip") {
                                         EditorialSelectableChip(
                                             label = "Eco-Rated ($ecoCertifiedCount)",
                                             selected = ecoOnly,
-                                            onClick = { ecoOnly = !ecoOnly },
+                                            onClick = {
+                                                ecoOnly = !ecoOnly
+                                                filterAnimationEpoch++
+                                            },
                                             modifier = Modifier.testTag("wardrobe_filter_eco")
                                         )
                                     }
@@ -961,7 +1110,10 @@ fun WardrobeScreen(
                                         EditorialSelectableChip(
                                             label = shelf.label,
                                             selected = selectedShelf == shelf,
-                                            onClick = { selectedShelf = shelf }
+                                            onClick = {
+                                                selectedShelf = shelf
+                                                filterAnimationEpoch++
+                                            }
                                         )
                                     }
                                 }
@@ -972,7 +1124,10 @@ fun WardrobeScreen(
                                         EditorialSelectableChip(
                                             label = cat,
                                             selected = selectedCategory == cat,
-                                            onClick = { selectedCategory = cat }
+                                            onClick = {
+                                                selectedCategory = cat
+                                                filterAnimationEpoch++
+                                            }
                                         )
                                     }
                                 }
@@ -982,14 +1137,20 @@ fun WardrobeScreen(
                                         EditorialSelectableChip(
                                             label = if (season == "All") "All Seasons" else season,
                                             selected = selectedSeason == season,
-                                            onClick = { selectedSeason = season }
+                                            onClick = {
+                                                selectedSeason = season
+                                                filterAnimationEpoch++
+                                            }
                                         )
                                     }
                                     items(WardrobeSort.entries) { s ->
                                         EditorialSelectableChip(
                                             label = "Sort: ${s.label}",
                                             selected = sortBy == s,
-                                            onClick = { sortBy = s }
+                                            onClick = {
+                                                sortBy = s
+                                                filterAnimationEpoch++
+                                            }
                                         )
                                     }
                                 }
@@ -1006,6 +1167,7 @@ fun WardrobeScreen(
                                     ) {
                                         val activeSummary = buildList {
                                             if (selectedWearStyle != WearStyleFilter.ALL) add(selectedWearStyle.styleCategory?.label.orEmpty())
+                                            if (selectedFestiveFilter != FestiveSuitabilityFilter.ALL) add(selectedFestiveFilter.label)
                                             if (ecoOnly) add("Eco-Rated")
                                             if (selectedCategory != "All") add(selectedCategory)
                                             if (selectedShelf != WardrobeShelf.ALL) add(selectedShelf.label)
@@ -1088,13 +1250,28 @@ fun WardrobeScreen(
                                 val itemsInCat = filtered.filter { it.category.equals(cat.label, ignoreCase = true) }
                                 if (itemsInCat.isEmpty()) null else cat to itemsInCat
                             }
+                            var staggerCursor = 0
                             groupedSections.forEach { (cat, catGarments) ->
+                                val sectionBaseIndex = staggerCursor
+                                staggerCursor += catGarments.size
                                 item(
                                     span = { GridItemSpan(maxLineSpan) },
                                     key = "shelf_header_${cat.name}"
                                 ) {
+                                    val headerAnimModifier = if (prefs.reducedMotion) {
+                                        Modifier
+                                    } else {
+                                        Modifier.animateItem(
+                                            fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                            placementSpec = spring(
+                                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            ),
+                                            fadeOutSpec = tween(durationMillis = 180)
+                                        )
+                                    }
                                     Row(
-                                        modifier = Modifier
+                                        modifier = headerAnimModifier
                                             .fillMaxWidth()
                                             .padding(top = 4.dp)
                                             .testTag("wardrobe_shelf_header_${cat.name.lowercase()}"),
@@ -1128,12 +1305,76 @@ fun WardrobeScreen(
                                         }
                                     }
                                 }
-                                items(
+                                itemsIndexed(
                                     items = catGarments,
-                                    key = { it.id },
-                                    contentType = { "garment_archive_card" }
-                                ) { garment ->
+                                    key = { _, it -> it.id },
+                                    contentType = { _, _ -> "garment_archive_card" }
+                                ) { localIdx, garment ->
                                     val isSelected = garment.id in selectedIds
+                                    val itemAnimModifier = if (prefs.reducedMotion) {
+                                        Modifier
+                                    } else {
+                                        Modifier.animateItem(
+                                            fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                            placementSpec = spring(
+                                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            ),
+                                            fadeOutSpec = tween(durationMillis = 180)
+                                        )
+                                    }
+                                    StaggeredWardrobeGridItem(
+                                        staggerIndex = sectionBaseIndex + localIdx,
+                                        animationEpoch = filterAnimationEpoch,
+                                        reducedMotion = prefs.reducedMotion,
+                                        modifier = itemAnimModifier
+                                    ) {
+                                        GarmentArchiveCard(
+                                            garment = garment,
+                                            selectionMode = selectionMode,
+                                            isSelected = isSelected,
+                                            onClick = {
+                                                if (selectionMode) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    selectedIds = if (isSelected) selectedIds - garment.id else selectedIds + garment.id
+                                                } else {
+                                                    onOpenGarmentDetail(garment.id)
+                                                }
+                                            },
+                                            onToggleFavorite = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                viewModel.toggleFavorite(garment)
+                                            },
+                                            modifier = Modifier.testTag("garment_card_${garment.id}")
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = filtered,
+                                key = { _, it -> it.id },
+                                contentType = { _, _ -> "garment_archive_card" }
+                            ) { idx, garment ->
+                                val isSelected = garment.id in selectedIds
+                                val itemAnimModifier = if (prefs.reducedMotion) {
+                                    Modifier
+                                } else {
+                                    Modifier.animateItem(
+                                        fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        placementSpec = spring(
+                                            dampingRatio = Spring.DampingRatioLowBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        ),
+                                        fadeOutSpec = tween(durationMillis = 180)
+                                    )
+                                }
+                                StaggeredWardrobeGridItem(
+                                    staggerIndex = idx,
+                                    animationEpoch = filterAnimationEpoch,
+                                    reducedMotion = prefs.reducedMotion,
+                                    modifier = itemAnimModifier
+                                ) {
                                     GarmentArchiveCard(
                                         garment = garment,
                                         selectionMode = selectionMode,
@@ -1153,32 +1394,6 @@ fun WardrobeScreen(
                                         modifier = Modifier.testTag("garment_card_${garment.id}")
                                     )
                                 }
-                            }
-                        } else {
-                            items(
-                                items = filtered,
-                                key = { it.id },
-                                contentType = { "garment_archive_card" }
-                            ) { garment ->
-                                val isSelected = garment.id in selectedIds
-                                GarmentArchiveCard(
-                                    garment = garment,
-                                    selectionMode = selectionMode,
-                                    isSelected = isSelected,
-                                    onClick = {
-                                        if (selectionMode) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            selectedIds = if (isSelected) selectedIds - garment.id else selectedIds + garment.id
-                                        } else {
-                                            onOpenGarmentDetail(garment.id)
-                                        }
-                                    },
-                                    onToggleFavorite = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        viewModel.toggleFavorite(garment)
-                                    },
-                                    modifier = Modifier.testTag("garment_card_${garment.id}")
-                                )
                             }
                         }
                     }

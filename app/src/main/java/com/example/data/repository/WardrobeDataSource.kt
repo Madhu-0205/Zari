@@ -25,6 +25,8 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.firestoreSettings
+import com.google.firebase.firestore.persistentCacheSettings
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +44,15 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+
+data class GarmentFlagUpdate(
+    val garmentId: String,
+    val favorite: Boolean,
+    val inLaundry: Boolean,
+    val archived: Boolean,
+    val wearCount: Long,
+    val lastWornDate: String
+)
 
 interface WardrobeDataSource {
     val isGuest: Boolean
@@ -63,6 +74,10 @@ interface WardrobeDataSource {
         wearCount: Long,
         lastWornDate: String
     ): Result<Unit>
+    suspend fun batchUpdateGarmentFlags(
+        userId: String,
+        updates: List<GarmentFlagUpdate>
+    ): Result<Int>
     suspend fun deleteGarment(userId: String, garmentId: String): Result<Unit>
     suspend fun seedStarterCapsule(userId: String): Result<Unit>
 
@@ -187,6 +202,33 @@ class GuestWardrobeDataSource(
             }
         }
         return Result.success(Unit)
+    }
+
+    override suspend fun batchUpdateGarmentFlags(
+        userId: String,
+        updates: List<GarmentFlagUpdate>
+    ): Result<Int> {
+        if (updates.isEmpty()) return Result.success(0)
+        val byId = updates.associateBy { it.garmentId }
+        var count = 0
+        _garments.update { list ->
+            list.map { garment ->
+                val upd = byId[garment.id]
+                if (upd != null) {
+                    count++
+                    garment.copy(
+                        favorite = upd.favorite,
+                        inLaundry = upd.inLaundry,
+                        archived = upd.archived,
+                        wearCount = upd.wearCount.coerceIn(0L, 100_000L),
+                        lastWornDate = upd.lastWornDate.trim().take(30)
+                    )
+                } else {
+                    garment
+                }
+            }
+        }
+        return Result.success(count)
     }
 
     override suspend fun deleteGarment(userId: String, garmentId: String): Result<Unit> {
@@ -345,19 +387,53 @@ class FirestoreWardrobeDataSource(
 ) : WardrobeDataSource {
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        ),
+        createConfiguredFirestore(context.applicationContext),
         context.applicationContext
     )
 
     override val isGuest: Boolean = false
     private val auth = Firebase.auth
 
+    companion object {
+        const val MAX_SUBCOLLECTION_DOCS = 300L
+        const val MAX_EXPORT_DOCS_PER_COLLECTION = 500L
+        const val DELETE_PAGE_SIZE = 400L
+        const val FIRESTORE_CACHE_SIZE_BYTES = 50L * 1024L * 1024L
+
+        @Volatile
+        private var cacheConfigured = false
+
+        private fun createConfiguredFirestore(appContext: Context): FirebaseFirestore {
+            val instance = FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+            if (!cacheConfigured) {
+                synchronized(this) {
+                    if (!cacheConfigured) {
+                        runCatching {
+                            instance.firestoreSettings = firestoreSettings {
+                                setLocalCacheSettings(
+                                    persistentCacheSettings {
+                                        setSizeBytes(FIRESTORE_CACHE_SIZE_BYTES)
+                                    }
+                                )
+                            }
+                        }
+                        cacheConfigured = true
+                    }
+                }
+            }
+            return instance
+        }
+    }
+
     private fun requireUserId(expectedUserId: String): String {
         val user = auth.currentUser
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
-        check(!user.isAnonymous) { "Anonymous sessions are not permitted to access cloud storage." }
+        check(!user.isAnonymous && user.providerData.none { it.providerId == "anonymous" }) {
+            "Anonymous sessions are not permitted to access cloud storage."
+        }
+        check(user.email.isNullOrBlank() || user.isEmailVerified) {
+            "Verified email session is required before accessing cloud storage."
+        }
         val uid = user.uid
         require(isValidFirestoreId(uid)) { "Invalid user identifier." }
         check(uid == expectedUserId) { "Signed-in user changed; refusing cross-user operation." }
@@ -405,6 +481,7 @@ class FirestoreWardrobeDataSource(
             db.collection("users").document(uid).collection(subcollection)
                 .whereEqualTo("userId", uid)
                 .orderBy(orderByField, orderDirection)
+                .limit(MAX_SUBCOLLECTION_DOCS)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(clazz, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -511,6 +588,45 @@ class FirestoreWardrobeDataSource(
                 )
                 .await()
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun batchUpdateGarmentFlags(
+        userId: String,
+        updates: List<GarmentFlagUpdate>
+    ): Result<Int> {
+        val validUpdates = updates.filter { isValidFirestoreId(it.garmentId) }
+        if (validUpdates.isEmpty()) return Result.success(0)
+        val path = "users/$userId/garments"
+        return try {
+            val uid = requireUserId(userId)
+            val garmentsCol = db.collection("users").document(uid).collection("garments")
+            var updatedCount = 0
+            validUpdates.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { upd ->
+                    val docRef = garmentsCol.document(upd.garmentId)
+                    batch.update(
+                        docRef,
+                        mapOf(
+                            "favorite" to upd.favorite,
+                            "inLaundry" to upd.inLaundry,
+                            "archived" to upd.archived,
+                            "wearCount" to upd.wearCount.coerceIn(0L, 100_000L),
+                            "lastWornDate" to upd.lastWornDate.trim().take(30),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    updatedCount++
+                }
+                batch.commit().await()
+            }
+            Result.success(updatedCount)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -863,26 +979,35 @@ class FirestoreWardrobeDataSource(
             val garments = db.collection("users").document(uid).collection("garments")
                 .whereEqualTo("userId", uid)
                 .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(MAX_EXPORT_DOCS_PER_COLLECTION)
                 .get().await().documents
             val outfits = db.collection("users").document(uid).collection("outfits")
                 .whereEqualTo("userId", uid)
                 .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(MAX_EXPORT_DOCS_PER_COLLECTION)
                 .get().await().documents
             val planner = db.collection("users").document(uid).collection("planner")
                 .whereEqualTo("userId", uid)
                 .orderBy("dateKey", Query.Direction.ASCENDING)
+                .limit(MAX_EXPORT_DOCS_PER_COLLECTION)
                 .get().await().documents
             val wishlist = db.collection("users").document(uid).collection("wishlist")
                 .whereEqualTo("userId", uid)
                 .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(MAX_EXPORT_DOCS_PER_COLLECTION)
                 .get().await().documents
             val feedback = db.collection("users").document(uid).collection("feedback")
                 .whereEqualTo("userId", uid)
                 .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(MAX_EXPORT_DOCS_PER_COLLECTION)
                 .get().await().documents
+
+            val truncated = listOf(garments, outfits, planner, wishlist, feedback)
+                .any { it.size >= MAX_EXPORT_DOCS_PER_COLLECTION.toInt() }
 
             val root = JSONObject().apply {
                 put("userId", uid)
+                put("truncated", truncated)
                 put("profile", mapToJsonObject(userDoc.data))
                 put("garments", JSONArray(garments.map { docToJsonObject(it) }))
                 put("outfits", JSONArray(outfits.map { docToJsonObject(it) }))
@@ -905,13 +1030,19 @@ class FirestoreWardrobeDataSource(
             val uid = requireUserId(userId)
             val subcollections = listOf("garments", "outfits", "planner", "wishlist", "feedback")
             for (sub in subcollections) {
-                val docs = db.collection("users").document(uid).collection(sub)
-                    .whereEqualTo("userId", uid)
-                    .get().await().documents
-                docs.chunked(400).forEach { chunk ->
+                val colRef = db.collection("users").document(uid).collection(sub)
+                while (true) {
+                    val page = colRef
+                        .whereEqualTo("userId", uid)
+                        .limit(DELETE_PAGE_SIZE)
+                        .get()
+                        .await()
+                        .documents
+                    if (page.isEmpty()) break
                     val batch = db.batch()
-                    chunk.forEach { batch.delete(it.reference) }
+                    page.forEach { batch.delete(it.reference) }
                     batch.commit().await()
+                    if (page.size < DELETE_PAGE_SIZE.toInt()) break
                 }
             }
             db.collection("users").document(uid).delete().await()

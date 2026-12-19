@@ -24,7 +24,8 @@ data class FestiveCalendarEvent(
     val preferredWearStyle: WearStyleCategory,
     val keywordHints: List<String>,
     val suggestedProductIds: List<String>,
-    val stylingTip: String
+    val stylingTip: String,
+    val culturalRegion: CulturalRegion = CulturalRegion.PAN_INDIA
 )
 
 data class FestiveWardrobeSuggestion(
@@ -96,11 +97,16 @@ object FestiveCalendarCatalog {
         val receptionDate = dateKeyOffsetDays(8, anchorDate)
 
         val sankrantiDate = futureOrNextYear(Calendar.JANUARY, 14)
+        val lohriDate = futureOrNextYear(Calendar.JANUARY, 13)
         val vasantDate = futureOrNextYear(Calendar.JANUARY, 23)
         val holiDate = futureOrNextYear(Calendar.MARCH, 4)
         val eidDate = futureOrNextYear(Calendar.MARCH, 20)
+        val ugadiDate = futureOrNextYear(Calendar.MARCH, 29)
+        val gudiPadwaDate = futureOrNextYear(Calendar.MARCH, 30)
         val onamDate = futureOrNextYear(Calendar.AUGUST, 26)
+        val ganeshDate = futureOrNextYear(Calendar.SEPTEMBER, 14)
         val navratriDate = futureOrNextYear(Calendar.OCTOBER, 12)
+        val durgaPujaDate = futureOrNextYear(Calendar.OCTOBER, 18)
         val diwaliDate = futureOrNextYear(Calendar.NOVEMBER, 8)
 
         val raw = listOf(
@@ -185,6 +191,23 @@ object FestiveCalendarCatalog {
                 stylingTip = "Morning terrace celebrations call for breathable natural fibers and flat cushioned juttis."
             ),
             FestiveCalendarEvent(
+                id = "fest_lohri_bonfire",
+                title = "Lohri Evening Bonfire",
+                subtitle = "Winter harvest warmth, dhol & folk music",
+                category = FestiveEventCategory.CULTURAL_FESTIVAL,
+                dateKey = lohriDate,
+                monthDayLabel = formatShortDayLabel(lohriDate),
+                regionOrTradition = "Punjab & North India",
+                dressCodeLabel = "Warm Jewel Tones, Phulkari & Raw Silk",
+                craftSuggestion = "Layered Kurta with Raw Silk Bandhgala or Phulkari Dupatta",
+                recommendedColors = listOf("Vermilion Red" to 0xFFB83A2DL, "Antique Gold" to 0xFFC8A24CL),
+                preferredWearStyle = WearStyleCategory.ETHNIC,
+                keywordHints = listOf("bandhgala", "velvet", "silk", "kurta", "festive", "dupatta", "mojri"),
+                suggestedProductIds = listOf("prod_bandhgala_ivory", "prod_marori_mojri"),
+                stylingTip = "Add a woven dupatta or structured wool/silk layer for crisp northern winter evenings.",
+                culturalRegion = CulturalRegion.NORTH_INDIA
+            ),
+            FestiveCalendarEvent(
                 id = "fest_vasant_panchami",
                 title = "Vasant Panchami Puja",
                 subtitle = "Spring Saraswati Vandana & music baithak",
@@ -198,7 +221,8 @@ object FestiveCalendarCatalog {
                 preferredWearStyle = WearStyleCategory.ETHNIC,
                 keywordHints = listOf("puja", "festive", "kurta", "chanderi", "saree", "jhumka"),
                 suggestedProductIds = listOf("prod_chanderi_kurta", "prod_kundan_jhumka"),
-                stylingTip = "Layer a woven stole or delicate pearl earrings to elevate simple cream handloom cotton-silk."
+                stylingTip = "Layer a woven stole or delicate pearl earrings to elevate simple cream handloom cotton-silk.",
+                culturalRegion = CulturalRegion.EAST_INDIA
             ),
             FestiveCalendarEvent(
                 id = "fest_holi_milan",
@@ -233,6 +257,40 @@ object FestiveCalendarCatalog {
                 stylingTip = "Pair tonal ivory embroidery with deep emerald velvet and burnished cognac leather for regal balance."
             ),
             FestiveCalendarEvent(
+                id = "fest_ugadi_new_year",
+                title = "Ugadi & Yugadi Morning",
+                subtitle = "Deccan spring new year, mango torana & puja",
+                category = FestiveEventCategory.CULTURAL_FESTIVAL,
+                dateKey = ugadiDate,
+                monthDayLabel = formatShortDayLabel(ugadiDate),
+                regionOrTradition = "Karnataka, Telangana & Andhra Pradesh",
+                dressCodeLabel = "Mysore Silk, Warm Gold & Breathable Cotton",
+                craftSuggestion = "Handloom Silk Saree or Airy Chanderi Kurta with Antique Gold Jhumkas",
+                recommendedColors = listOf("Warm Ivory" to 0xFFF7F5F0L, "Harvest Gold" to 0xFFC8A24CL),
+                preferredWearStyle = WearStyleCategory.ETHNIC,
+                keywordHints = listOf("puja", "kurta", "saree", "silk", "chanderi", "cotton", "jhumka"),
+                suggestedProductIds = listOf("prod_chanderi_kurta", "prod_kundan_jhumka"),
+                stylingTip = "Choose light silk-cotton weaves to stay cool through sunlit morning rituals and family lunches.",
+                culturalRegion = CulturalRegion.SOUTH_INDIA
+            ),
+            FestiveCalendarEvent(
+                id = "fest_gudi_padwa",
+                title = "Gudi Padwa Celebration",
+                subtitle = "Maharashtrian new year & festive morning brunch",
+                category = FestiveEventCategory.CULTURAL_FESTIVAL,
+                dateKey = gudiPadwaDate,
+                monthDayLabel = formatShortDayLabel(gudiPadwaDate),
+                regionOrTradition = "Maharashtra & Konkan Heritage",
+                dressCodeLabel = "Paithani Borders, Saffron & Crisp Kurta",
+                craftSuggestion = "Silk Kurta or Festive Saree paired with Traditional Kolhapuri / Jutti",
+                recommendedColors = listOf("Saffron Gold" to 0xFFD99B26L, "Emerald Silk" to 0xFF174A38L),
+                preferredWearStyle = WearStyleCategory.ETHNIC,
+                keywordHints = listOf("saree", "kurta", "silk", "festive", "puja", "jutti", "emerald"),
+                suggestedProductIds = listOf("prod_bridal_saree", "prod_zari_jutti"),
+                stylingTip = "Rich jewel-toned borders shine in crisp morning light when anchored by warm ivory or saffron.",
+                culturalRegion = CulturalRegion.WEST_INDIA
+            ),
+            FestiveCalendarEvent(
                 id = "fest_onam_sadya",
                 title = "Onam Sadya & Pookalam",
                 subtitle = "Floral rangoli & Kerala Kasavu heritage",
@@ -246,7 +304,25 @@ object FestiveCalendarCatalog {
                 preferredWearStyle = WearStyleCategory.ETHNIC,
                 keywordHints = listOf("ivory", "cream", "kurta", "saree", "chanderi", "festive", "puja"),
                 suggestedProductIds = listOf("prod_chanderi_kurta", "prod_kundan_jhumka"),
-                stylingTip = "Keep accessories luminous and warm—temple gold jhumkas harmonize naturally with unbleached cotton."
+                stylingTip = "Keep accessories luminous and warm—temple gold jhumkas harmonize naturally with unbleached cotton.",
+                culturalRegion = CulturalRegion.SOUTH_INDIA
+            ),
+            FestiveCalendarEvent(
+                id = "fest_ganesh_chaturthi",
+                title = "Ganesh Chaturthi Aarti",
+                subtitle = "Coastal modak hospitality & community darshan",
+                category = FestiveEventCategory.CULTURAL_FESTIVAL,
+                dateKey = ganeshDate,
+                monthDayLabel = formatShortDayLabel(ganeshDate),
+                regionOrTradition = "Mumbai, Pune & West India",
+                dressCodeLabel = "Monsoon-Safe Cotton-Silk & Festive Red",
+                craftSuggestion = "Breathable Chanderi Kurta or Drape with easy-walk flats or juttis",
+                recommendedColors = listOf("Vermilion Red" to 0xFFB83A2DL, "Marigold Gold" to 0xFFC8A24CL),
+                preferredWearStyle = WearStyleCategory.ETHNIC,
+                keywordHints = listOf("puja", "festive", "kurta", "chanderi", "cotton", "saree", "jutti"),
+                suggestedProductIds = listOf("prod_chanderi_kurta", "prod_zari_jutti"),
+                stylingTip = "Late-monsoon humidity calls for airy weaves and practical footwear for pandal hopping.",
+                culturalRegion = CulturalRegion.WEST_INDIA
             ),
             FestiveCalendarEvent(
                 id = "fest_navratri_garba",
@@ -262,7 +338,25 @@ object FestiveCalendarCatalog {
                 preferredWearStyle = WearStyleCategory.FUSION,
                 keywordHints = listOf("khadi", "indigo", "festive", "jutti", "mojri", "kurta", "potli"),
                 suggestedProductIds = listOf("prod_khadi_overshirt", "prod_zari_jutti", "prod_zari_potli"),
-                stylingTip = "Prioritize soft leather juttis or mojris and a hands-free drawstring potli so you can dance comfortably."
+                stylingTip = "Prioritize soft leather juttis or mojris and a hands-free drawstring potli so you can dance comfortably.",
+                culturalRegion = CulturalRegion.WEST_INDIA
+            ),
+            FestiveCalendarEvent(
+                id = "fest_durga_puja_ashtami",
+                title = "Durga Puja Maha Ashtami",
+                subtitle = "Pushpanjali morning, dhak & cultural adda",
+                category = FestiveEventCategory.CULTURAL_FESTIVAL,
+                dateKey = durgaPujaDate,
+                monthDayLabel = formatShortDayLabel(durgaPujaDate),
+                regionOrTradition = "Bengal Handloom & Jamdani",
+                dressCodeLabel = "Lal-Paar Ivory, Crimson & Artisan Silk",
+                craftSuggestion = "Ivory & Red Handloom Saree or Silk Kurta with Gold Jhumkas",
+                recommendedColors = listOf("Warm Ivory" to 0xFFF7F5F0L, "Crimson Silk" to 0xFFB83A2DL),
+                preferredWearStyle = WearStyleCategory.ETHNIC,
+                keywordHints = listOf("saree", "kurta", "silk", "puja", "festive", "ivory", "jhumka"),
+                suggestedProductIds = listOf("prod_bridal_saree", "prod_kundan_jhumka"),
+                stylingTip = "Red-bordered cream handlooms transition effortlessly from morning pushpanjali to evening pandal hopping.",
+                culturalRegion = CulturalRegion.EAST_INDIA
             ),
             FestiveCalendarEvent(
                 id = "fest_diwali_taash",

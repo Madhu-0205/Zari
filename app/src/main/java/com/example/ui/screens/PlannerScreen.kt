@@ -60,14 +60,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.CityWeatherSnapshot
 import com.example.data.model.FestiveEventCategory
 import com.example.data.model.FestiveWardrobeSuggestion
 import com.example.data.model.Garment
 import com.example.data.model.GarmentCategory
 import com.example.data.model.PlannerEntry
+import com.example.data.model.SmartDailyOutfitRecommendation
+import com.example.data.model.UserProfile
+import com.example.domain.SmartCalendarPlannerEngine
 import com.example.ui.MainViewModel
 import com.example.ui.UiState
+import com.example.ui.components.CalendarWeatherForecastBanner
 import com.example.ui.components.CustomWeddingSuiteDialog
 import com.example.ui.components.EditorialBannerCard
 import com.example.ui.components.EditorialEmptyState
@@ -81,6 +87,7 @@ import com.example.ui.components.MonthlyOutfitCalendarCard
 import com.example.ui.components.PlannerEditDialog
 import com.example.ui.components.PlannerEntryCard
 import com.example.ui.components.PlannerOccasionFilter
+import com.example.ui.components.SmartDailyOutfitRecommendationCard
 import com.example.ui.components.matchesOccasionFilter
 import com.example.ui.theme.EditorialEyebrowStyle
 import com.example.ui.theme.LocalAtelierTokens
@@ -125,12 +132,20 @@ fun PlannerScreen(
     val plannerUi by viewModel.plannerState.collectAsStateWithLifecycle()
     val garmentsUi by viewModel.garmentsState.collectAsStateWithLifecycle()
     val outfitsUi by viewModel.outfitsState.collectAsStateWithLifecycle()
+    val profileUi by viewModel.profileState.collectAsStateWithLifecycle()
     val dailyOutfits by viewModel.dailyRecommendations.collectAsStateWithLifecycle()
     val festiveSuggestions by viewModel.festiveSuggestions.collectAsStateWithLifecycle()
+    val weatherUi by viewModel.weatherState.collectAsStateWithLifecycle()
+    val effectiveWeatherCity by viewModel.effectiveWeatherCity.collectAsStateWithLifecycle()
     val banner by viewModel.statusBanner.collectAsStateWithLifecycle()
+
+    LaunchedEffect(effectiveWeatherCity) {
+        viewModel.ensureWeatherLoaded(effectiveWeatherCity)
+    }
 
     val entries = (plannerUi as? UiState.Success)?.data.orEmpty().sortedBy { it.dateKey }
     val garments = (garmentsUi as? UiState.Success)?.data.orEmpty()
+    val profile = (profileUi as? UiState.Success)?.data
     val savedOutfits = ((outfitsUi as? UiState.Success)?.data.orEmpty() + dailyOutfits).distinctBy { it.title }
 
     val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
@@ -258,10 +273,32 @@ fun PlannerScreen(
                         todayDateKey = todayDateKey,
                         entries = entries,
                         garments = garments,
+                        profile = profile,
+                        activeWeatherCity = effectiveWeatherCity,
+                        weatherState = weatherUi,
                         festiveSuggestions = festiveSuggestions,
                         occasionFilter = occasionFilter,
                         onOccasionFilterChange = { occasionFilter = it },
                         onSelectDate = ::selectAndFocusDate,
+                        onSelectWeatherCity = { city -> viewModel.selectWeatherCity(city) },
+                        onRefreshWeather = { viewModel.refreshWeatherForecast(forceRefresh = true) },
+                        onScheduleSmartRec = { rec ->
+                            viewModel.scheduleSmartDailyRecommendation(rec) {
+                                selectAndFocusDate(rec.dateKey)
+                            }
+                        },
+                        onPreviewSmartRec = { rec ->
+                            viewModel.openOutfitPreview(rec.outfit)
+                            onOpenOutfitPreview()
+                        },
+                        onRemixSmartRec = { rec ->
+                            viewModel.setStudioDraft(
+                                garmentIds = rec.outfit.garmentIds,
+                                title = rec.outfit.title,
+                                occasion = rec.outfit.occasion
+                            )
+                            onOpenStyleStudio()
+                        },
                         onShiftMonth = { delta ->
                             val cal = Calendar.getInstance().apply {
                                 set(Calendar.YEAR, displayYear)
@@ -426,10 +463,18 @@ private fun CalendarViewTab(
     todayDateKey: String,
     entries: List<PlannerEntry>,
     garments: List<Garment>,
+    profile: UserProfile?,
+    activeWeatherCity: String,
+    weatherState: UiState<CityWeatherSnapshot>,
     festiveSuggestions: List<FestiveWardrobeSuggestion>,
     occasionFilter: PlannerOccasionFilter,
     onOccasionFilterChange: (PlannerOccasionFilter) -> Unit,
     onSelectDate: (String) -> Unit,
+    onSelectWeatherCity: (String) -> Unit,
+    onRefreshWeather: () -> Unit,
+    onScheduleSmartRec: (SmartDailyOutfitRecommendation) -> Unit,
+    onPreviewSmartRec: (SmartDailyOutfitRecommendation) -> Unit,
+    onRemixSmartRec: (SmartDailyOutfitRecommendation) -> Unit,
     onShiftMonth: (Int) -> Unit,
     onJumpToToday: () -> Unit,
     onScheduleForDate: (dateKey: String, presetOccasion: String) -> Unit,
@@ -444,8 +489,39 @@ private fun CalendarViewTab(
 ) {
     val tokens = LocalAtelierTokens.current
     val entriesByDate = remember(entries) { entries.groupBy { it.dateKey } }
-    val festiveEventsByDate = remember(festiveSuggestions) {
-        festiveSuggestions.map { it.event }.groupBy { it.dateKey }
+    val allFestiveEvents = remember(festiveSuggestions) {
+        festiveSuggestions.map { it.event }
+    }
+    val festiveEventsByDate = remember(allFestiveEvents) {
+        allFestiveEvents.groupBy { it.dateKey }
+    }
+    val weatherByDate = remember(weatherState) {
+        (weatherState as? UiState.Success)?.data?.forecastByDate.orEmpty()
+    }
+    val selectedDayRecommendation = remember(
+        selectedDateKey,
+        activeWeatherCity,
+        garments,
+        profile,
+        weatherByDate,
+        allFestiveEvents,
+        entries
+    ) {
+        val adjacentPlannedIds = entries
+            .filter { it.dateKey != selectedDateKey }
+            .sortedByDescending { it.dateKey }
+            .take(2)
+            .flatMap { it.garmentIds }
+            .toSet()
+        SmartCalendarPlannerEngine.recommendDailyWearForDate(
+            dateKey = selectedDateKey,
+            city = activeWeatherCity,
+            wardrobe = garments,
+            profile = profile,
+            weather = weatherByDate[selectedDateKey],
+            culturalEvents = allFestiveEvents,
+            recentlyPlannedGarmentIds = adjacentPlannedIds
+        )
     }
     val selectedDayFestiveSuggestions = remember(festiveSuggestions, selectedDateKey) {
         festiveSuggestions.filter { it.event.dateKey == selectedDateKey }
@@ -462,8 +538,13 @@ private fun CalendarViewTab(
             .filter { !it.worn && it.dateKey >= todayDateKey && it.matchesOccasionFilter(occasionFilter) }
             .take(5)
     }
-    val nextFestivePreview = remember(festiveSuggestions, todayDateKey) {
-        festiveSuggestions.filter { it.event.dateKey >= todayDateKey }.take(4)
+    val nextFestivePreview = remember(festiveSuggestions, todayDateKey, activeWeatherCity) {
+        val prioritizedIds = SmartCalendarPlannerEngine
+            .prioritizeEventsForCity(festiveSuggestions.map { it.event }, activeWeatherCity)
+            .filter { it.dateKey >= todayDateKey }
+            .map { it.id }
+            .take(5)
+        prioritizedIds.mapNotNull { id -> festiveSuggestions.firstOrNull { it.event.id == id } }
     }
 
     LazyColumn(
@@ -496,6 +577,18 @@ private fun CalendarViewTab(
             }
         }
 
+        item(key = "calendar_weather_banner") {
+            CalendarWeatherForecastBanner(
+                activeCity = activeWeatherCity,
+                weatherState = weatherState,
+                selectedDateKey = selectedDateKey,
+                todayDateKey = todayDateKey,
+                onSelectDate = onSelectDate,
+                onSelectCity = onSelectWeatherCity,
+                onRefresh = onRefreshWeather
+            )
+        }
+
         item(key = "calendar_grid_card") {
             MonthlyOutfitCalendarCard(
                 year = year,
@@ -509,8 +602,26 @@ private fun CalendarViewTab(
                 onNextMonth = { onShiftMonth(1) },
                 onJumpToToday = onJumpToToday,
                 modifier = Modifier.testTag("planner_monthly_calendar"),
-                festiveEventsByDate = festiveEventsByDate
+                festiveEventsByDate = festiveEventsByDate,
+                weatherByDate = weatherByDate
             )
+        }
+
+        if (selectedDayRecommendation != null) {
+            item(key = "smart_daily_recommendation") {
+                val isRecScheduled = entries.any {
+                    it.dateKey == selectedDayRecommendation.dateKey &&
+                        (it.outfitId == selectedDayRecommendation.outfit.id ||
+                            it.outfitTitle == selectedDayRecommendation.outfit.title)
+                }
+                SmartDailyOutfitRecommendationCard(
+                    recommendation = selectedDayRecommendation,
+                    isScheduled = isRecScheduled,
+                    onSchedule = onScheduleSmartRec,
+                    onPreview = onPreviewSmartRec,
+                    onRemixInStudio = onRemixSmartRec
+                )
+            }
         }
 
         item(key = "selected_day_header") {

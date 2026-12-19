@@ -574,3 +574,80 @@ test("Owner-only wardrobe & planner rules reject whitespace-only values, malform
   await assertSucceeds(aliceRef.collection("feedback").doc("f_del_1").delete());
 });
 
+test("Rules reject anonymous provider_id, missing email_verified claim, and invalid garment/planner schemas", async () => {
+  const now = new Date(Date.now() - 3000);
+
+  // Anonymous provider_id claim must be denied
+  const anonProviderDb = testEnv.authenticatedContext("anon_pid_1", {
+    provider_id: "anonymous",
+  }).firestore();
+  await assertFails(
+    anonProviderDb.collection("users").doc("anon_pid_1").collection("garments").doc("g_1").set(sampleGarment("anon_pid_1"))
+  );
+
+  // Token containing email without email_verified == true must be denied
+  const missingVerifiedFlagDb = testEnv.authenticatedContext("unverified_2", {
+    email: "noflag@example.com",
+    firebase: { sign_in_provider: "password" },
+  }).firestore();
+  await assertFails(
+    missingVerifiedFlagDb.collection("users").doc("unverified_2").collection("planner").doc("p_1").set(samplePlannerEntry("unverified_2"))
+  );
+
+  // Invalid schemas on garments, outfits, and planner must be denied
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+    firebase: { sign_in_provider: "google.com" },
+  }).firestore();
+  const aliceRef = aliceDb.collection("users").doc(ALICE_UID);
+
+  // Missing required field (`category`)
+  const missingCatGarment = sampleGarment(ALICE_UID, { createdAt: now, updatedAt: now });
+  delete missingCatGarment.category;
+  await assertFails(aliceRef.collection("garments").doc("g_missing_cat").set(missingCatGarment));
+
+  // Extra unwhitelisted field (`role`)
+  await assertFails(
+    aliceRef.collection("garments").doc("g_extra_field").set(
+      sampleGarment(ALICE_UID, { role: "admin", createdAt: now, updatedAt: now })
+    )
+  );
+
+  // Wrong field type (float for integer `priceInr` / string for int `wearCount`)
+  await assertFails(
+    aliceRef.collection("garments").doc("g_bad_type").set(
+      sampleGarment(ALICE_UID, { priceInr: 1299.5, createdAt: now, updatedAt: now })
+    )
+  );
+  await assertFails(
+    aliceRef.collection("planner").doc("p_bad_type").set(
+      samplePlannerEntry(ALICE_UID, { worn: "yes", createdAt: now, updatedAt: now })
+    )
+  );
+
+  // Missing required field (`outfitTitle`) on planner
+  const missingTitlePlanner = samplePlannerEntry(ALICE_UID, { createdAt: now, updatedAt: now });
+  delete missingTitlePlanner.outfitTitle;
+  await assertFails(aliceRef.collection("planner").doc("p_missing_title").set(missingTitlePlanner));
+
+  // Reject oversized list elements & malformed garmentIds at index 6+
+  await assertFails(
+    aliceRef.collection("garments").doc("g_longlist_idx7").set(
+      sampleGarment(ALICE_UID, {
+        occasions: ["Puja", "Wedding", "Sangeet", "Haldi", "Reception", "Dinner", "Work", "x".repeat(81)],
+        createdAt: now,
+        updatedAt: now,
+      })
+    )
+  );
+  await assertFails(
+    aliceRef.collection("outfits").doc("o_bad_gid_idx6").set(
+      sampleOutfit(ALICE_UID, {
+        garmentIds: ["g_1", "g_2", "g_3", "g_4", "g_5", "g_6", "../escape"],
+        createdAt: now,
+        updatedAt: now,
+      })
+    )
+  );
+});

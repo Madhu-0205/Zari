@@ -86,6 +86,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.UiState
 import com.example.ui.components.AccessoryMatchPanel
 import com.example.ui.components.BlouseCustomizerPanel
+import com.example.ui.components.ColorHarmonyAnalyzerCard
 import com.example.ui.components.EditorialBannerCard
 import com.example.ui.components.EditorialBottomSheet
 import com.example.ui.components.EditorialEmptyState
@@ -166,6 +167,7 @@ fun StyleStudioScreen(
     val outfitsUi by viewModel.outfitsState.collectAsStateWithLifecycle()
     val savedAccessoryPlans by viewModel.accessoryPairingPlans.collectAsStateWithLifecycle()
     val blouseAiState by viewModel.blouseAiState.collectAsStateWithLifecycle()
+    val colorHarmonyState by viewModel.colorHarmonyState.collectAsStateWithLifecycle()
     val draftIds by viewModel.studioDraftIds.collectAsStateWithLifecycle()
     val draftTitle by viewModel.studioDraftTitle.collectAsStateWithLifecycle()
     val draftOccasion by viewModel.studioDraftOccasion.collectAsStateWithLifecycle()
@@ -692,6 +694,30 @@ fun StyleStudioScreen(
                             )
                         }
                     }
+                }
+
+                // AI Color Harmony Analyzer (Top × Bottom vs Indian Skin Tones & Seasonal Palettes)
+                item(key = "studio_color_harmony") {
+                    ColorHarmonyAnalyzerCard(
+                        topGarment = slotSelections[StudioSlot.TOP_OR_KURTA],
+                        bottomGarment = slotSelections[StudioSlot.BOTTOM],
+                        harmonyState = colorHarmonyState,
+                        onAnalyze = { skinTone, season ->
+                            val top = slotSelections[StudioSlot.TOP_OR_KURTA]
+                            val bottom = slotSelections[StudioSlot.BOTTOM]
+                            if (top != null && bottom != null) {
+                                viewModel.analyzeStudioColorHarmony(
+                                    topGarment = top,
+                                    bottomGarment = bottom,
+                                    skinTone = skinTone,
+                                    seasonPalette = season,
+                                    occasion = lookOccasion
+                                )
+                            }
+                        },
+                        onPickTop = { activePickerSlot = StudioSlot.TOP_OR_KURTA },
+                        onPickBottom = { activePickerSlot = StudioSlot.BOTTOM }
+                    )
                 }
 
                 // Marketplace Outfit Cost Estimator

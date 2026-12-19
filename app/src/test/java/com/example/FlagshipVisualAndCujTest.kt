@@ -1893,9 +1893,13 @@ class FlagshipVisualAndCujTest {
         assertTrue(
             composeRule.onAllNodesWithTag("festive_event_card_fest_wedding_haldi").fetchSemanticsNodes().isEmpty()
         )
+        composeRule.onNodeWithTag("planner_festive_scroll")
+            .performScrollToNode(hasTestTag("festive_event_card_fest_makar_sankranti"))
         composeRule.onNodeWithTag("festive_event_card_fest_makar_sankranti").assertIsDisplayed()
 
         // Filter back to All Celebrations and schedule the Haldi curated wardrobe look
+        composeRule.onNodeWithTag("planner_festive_scroll")
+            .performScrollToNode(hasTestTag("festive_filter_all"))
         composeRule.onNodeWithTag("festive_filter_all").performClick()
         composeRule.waitUntil(timeoutMillis = 5000L) {
             composeRule.onAllNodesWithTag("festive_schedule_fest_wedding_haldi").fetchSemanticsNodes().isNotEmpty()
@@ -2038,11 +2042,13 @@ class FlagshipVisualAndCujTest {
             }
         }
         val context = ApplicationProvider.getApplicationContext<Context>()
+        var nowMs = 100_000L
         val vm = MainViewModel(
             dataSource = GuestWardrobeDataSource(),
             prefsStore = UserPreferencesStore(context),
             aiService = fakeAiService,
-            currentUserId = "guest"
+            currentUserId = "guest",
+            rateLimits = com.example.core.ZariRateLimitRegistry(clockMs = { nowMs })
         )
 
         setThemedContent {
@@ -2088,7 +2094,8 @@ class FlagshipVisualAndCujTest {
             .performScrollToNode(hasTestTag("blouse_ai_error_card"))
         composeRule.onNodeWithTag("blouse_ai_error_card").assertIsDisplayed()
 
-        // Retry -> succeeds, renders AI recommendation card, and applies handloom border & fabric to preview
+        // Retry after brief cooldown window -> succeeds, renders AI recommendation card, and applies handloom border & fabric to preview
+        nowMs += 2_000L
         composeRule.onNodeWithTag("blouse_customizer_scroll")
             .performScrollToNode(hasTestTag("blouse_ai_retry_btn"))
         composeRule.onNodeWithTag("blouse_ai_retry_btn").performClick()

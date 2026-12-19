@@ -163,6 +163,7 @@ fun AiSaathiScreen(
     val copy = localizedCopy(prefs.language)
     val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val isStreaming by viewModel.isAiStreaming.collectAsStateWithLifecycle()
+    val cooldownSeconds by viewModel.aiCooldownSeconds.collectAsStateWithLifecycle()
     val selectedOccasion by viewModel.selectedAiOccasion.collectAsStateWithLifecycle()
     val garmentsUi by viewModel.garmentsState.collectAsStateWithLifecycle()
     val profileUi by viewModel.profileState.collectAsStateWithLifecycle()
@@ -225,6 +226,13 @@ fun AiSaathiScreen(
                     ) {
                         EditorialTagPill(text = climateLabel.uppercase())
                         EditorialTagPill(text = "CLEAN ARCHIVE ONLY")
+                        if (cooldownSeconds > 0) {
+                            EditorialTagPill(
+                                text = "COOLDOWN ${cooldownSeconds}S",
+                                containerColor = tokens.vermilionContainer,
+                                contentColor = tokens.onVermilionContainer
+                            )
+                        }
                     }
                     if (messages.size > 1) {
                         TextButton(
@@ -271,7 +279,7 @@ fun AiSaathiScreen(
                         label = item.label,
                         selected = false,
                         onClick = {
-                            if (!isStreaming) {
+                            if (!isStreaming && cooldownSeconds == 0) {
                                 viewModel.sendAiSaathiMessage(item.prompt, selectedOccasion = selectedOccasion)
                             }
                         },
@@ -379,13 +387,14 @@ fun AiSaathiScreen(
                         profile = profile,
                         isStreaming = isStreaming && isLastAssistant,
                         showFollowUps = isLastAssistant && !isStreaming,
+                        cooldownSeconds = cooldownSeconds,
                         onSaveOutfit = { outfit -> viewModel.saveOutfit(outfit) },
                         onOpenInStudio = { ids, title, occasion ->
                             viewModel.setStudioDraft(ids, title, occasion)
                             onOpenStyleStudio()
                         },
                         onSwapRequest = {
-                            if (!isStreaming) {
+                            if (!isStreaming && cooldownSeconds == 0) {
                                 viewModel.sendAiSaathiMessage(
                                     promptText = "Keep the vibe of \"${msg.suggestedOutfitTitle ?: "that look"}\" but swap one piece using only my clean wardrobe.",
                                     selectedOccasion = selectedOccasion
@@ -393,7 +402,7 @@ fun AiSaathiScreen(
                             }
                         },
                         onFollowUpClick = { prompt ->
-                            if (!isStreaming) {
+                            if (!isStreaming && cooldownSeconds == 0) {
                                 viewModel.sendAiSaathiMessage(prompt, selectedOccasion = selectedOccasion)
                             }
                         },
@@ -407,7 +416,7 @@ fun AiSaathiScreen(
                         },
                         onOpenDiscover = onOpenDiscover,
                         onRetry = {
-                            if (!isStreaming) viewModel.retryLastAiMessage()
+                            if (!isStreaming && cooldownSeconds == 0) viewModel.retryLastAiMessage()
                         },
                         onStop = viewModel::cancelAiStreaming
                     )
@@ -425,13 +434,13 @@ fun AiSaathiScreen(
                 ) {
                     OutlinedTextField(
                         value = input,
-                        onValueChange = { input = it },
+                        onValueChange = { input = it.take(600) },
                         placeholder = {
                             Text(
-                                text = if (selectedOccasion == "All") {
-                                    "Ask about looks, Indian weddings, packing..."
-                                } else {
-                                    "Ask about $selectedOccasion outfits..."
+                                text = when {
+                                    cooldownSeconds > 0 -> "Quota guard active · Ready in ${cooldownSeconds}s..."
+                                    selectedOccasion == "All" -> "Ask about looks, Indian weddings, packing..."
+                                    else -> "Ask about $selectedOccasion outfits..."
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -455,13 +464,13 @@ fun AiSaathiScreen(
                                 viewModel.cancelAiStreaming()
                             } else {
                                 val text = input.trim()
-                                if (text.isNotEmpty()) {
+                                if (text.isNotEmpty() && cooldownSeconds == 0) {
                                     input = ""
                                     viewModel.sendAiSaathiMessage(text, selectedOccasion = selectedOccasion)
                                 }
                             }
                         },
-                        enabled = isStreaming || input.isNotBlank(),
+                        enabled = isStreaming || (input.isNotBlank() && cooldownSeconds == 0),
                         colors = if (isStreaming) {
                             IconButtonDefaults.filledIconButtonColors(
                                 containerColor = tokens.vermilionContainer,
@@ -505,6 +514,7 @@ private fun ChatBubble(
     profile: UserProfile?,
     isStreaming: Boolean,
     showFollowUps: Boolean,
+    cooldownSeconds: Int,
     onSaveOutfit: (SavedOutfit) -> Unit,
     onOpenInStudio: (List<String>, String?, String?) -> Unit,
     onSwapRequest: () -> Unit,
@@ -670,9 +680,9 @@ private fun ChatBubble(
                             onClick = {
                                 onSaveOutfit(
                                     SavedOutfit(
-                                        title = message.suggestedOutfitTitle ?: "Zari Look",
-                                        occasion = message.suggestedOccasion ?: message.occasionTag ?: "Styled",
-                                        garmentIds = suggestedGarments.map { it.id },
+                                        title = (message.suggestedOutfitTitle ?: "Zari Look").take(100),
+                                        occasion = (message.suggestedOccasion ?: message.occasionTag ?: "Styled").take(50),
+                                        garmentIds = suggestedGarments.map { it.id }.take(15),
                                         explanation = message.text.take(400),
                                         source = OutfitSource.AI_SAATHI.wireValue
                                     )
@@ -808,6 +818,7 @@ private fun ChatBubble(
             if (message.isError || message.text == "Generation stopped.") {
                 OutlinedButton(
                     onClick = onRetry,
+                    enabled = cooldownSeconds == 0,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.cobaltAccent),
                     modifier = Modifier
                         .height(48.dp)
@@ -816,7 +827,7 @@ private fun ChatBubble(
                 ) {
                     Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Retry Request")
+                    Text(if (cooldownSeconds > 0) "Retry (${cooldownSeconds}s)" else "Retry Request")
                 }
             }
 

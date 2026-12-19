@@ -1,12 +1,17 @@
 package com.example.core
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.File
+import java.io.FileOutputStream
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
@@ -15,15 +20,25 @@ private val PROMPT_DIRECTIVE_REGEX = Regex(
     "\\b(OUTFIT_IDS|MISSING_PIECES|COMPARE_PRODUCT|FOLLOW_UPS|SYSTEM|INSTRUCTIONS)\\s*:",
     RegexOption.IGNORE_CASE
 )
+private val EMAIL_PII_REGEX = Regex("\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b")
+private val PHONE_PII_REGEX = Regex("(?:\\+?\\d{1,3}[\\s.-]?)?(?:\\(?\\d{3,4}\\)?[\\s.-]?)?\\d{3}[\\s.-]?\\d{4,6}\\b")
+private val LONG_DIGIT_ID_REGEX = Regex("\\b\\d{10,16}\\b")
+private val SPACED_TWELVE_DIGIT_ID_REGEX = Regex("\\b\\d{4}[\\s-]\\d{4}[\\s-]\\d{4}\\b")
+private val PAN_ID_REGEX = Regex("\\b[A-Z]{5}\\d{4}[A-Z]\\b")
+private val BEARER_OR_KEY_REGEX = Regex("(?:Bearer\\s+[A-Za-z0-9._\\-+/=]{12,}|AIza[0-9A-Za-z\\-_]{20,}|ya29\\.[0-9A-Za-z\\-_]{16,})")
+private val URL_SECRET_PARAM_REGEX = Regex("([?&](?:token|key|api_key|apikey|secret|auth|password|sig|signature)=)[^&\\s]+", RegexOption.IGNORE_CASE)
 
 fun isSafeExternalHttpsUrl(rawUrl: String): Boolean {
     val trimmed = rawUrl.trim()
-    if (trimmed.isEmpty() || trimmed.length > 2048 || trimmed.any { it.isWhitespace() }) return false
+    if (trimmed.isEmpty() || trimmed.length > 2048 || trimmed.any { it.isWhitespace() } || trimmed.contains("\\") || trimmed.contains("@")) {
+        return false
+    }
     val uri = Uri.parse(trimmed)
     if (!uri.scheme.equals("https", ignoreCase = true)) return false
     if (!uri.userInfo.isNullOrEmpty()) return false
+    if (uri.port != -1 && uri.port != 443) return false
     val host = uri.host?.trim()?.lowercase() ?: return false
-    if (host.isEmpty() || host.startsWith(".") || host.endsWith(".") || host.startsWith("-")) return false
+    if (host.isEmpty() || host.startsWith(".") || host.endsWith(".") || host.startsWith("-") || host.endsWith("-")) return false
     if (host == "localhost" || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) {
         return false
     }
@@ -77,6 +92,23 @@ fun sanitizeGarmentImageUri(rawUri: String): String {
     return if (isAllowedGarmentImageUri(trimmed, internalFilesDir = null)) trimmed else ""
 }
 
+fun redactSensitivePii(raw: String): String {
+    if (raw.isBlank()) return ""
+    var redacted = BEARER_OR_KEY_REGEX.replace(raw, "[redacted]")
+    redacted = URL_SECRET_PARAM_REGEX.replace(redacted) { match ->
+        "${match.groupValues[1]}[redacted]"
+    }
+    redacted = EMAIL_PII_REGEX.replace(redacted, "[redacted]")
+    redacted = PAN_ID_REGEX.replace(redacted, "[redacted]")
+    redacted = SPACED_TWELVE_DIGIT_ID_REGEX.replace(redacted, "[redacted]")
+    redacted = LONG_DIGIT_ID_REGEX.replace(redacted, "[redacted]")
+    redacted = PHONE_PII_REGEX.replace(redacted) { match ->
+        val digitCount = match.value.count { it.isDigit() }
+        if (digitCount >= 10) "[redacted]" else match.value
+    }
+    return redacted
+}
+
 fun sanitizeAiPromptInput(raw: String, maxLen: Int = 500): String {
     if (raw.isBlank() || maxLen <= 0) return ""
     val noControl = buildString(raw.length) {
@@ -88,7 +120,8 @@ fun sanitizeAiPromptInput(raw: String, maxLen: Int = 500): String {
             }
         }
     }
-    return PROMPT_DIRECTIVE_REGEX.replace(noControl, "")
+    val scrubbed = redactSensitivePii(PROMPT_DIRECTIVE_REGEX.replace(noControl, ""))
+    return scrubbed
         .replace(Regex("\\s+"), " ")
         .trim()
         .take(maxLen)
@@ -96,8 +129,13 @@ fun sanitizeAiPromptInput(raw: String, maxLen: Int = 500): String {
 
 fun safeUserErrorMessage(error: Throwable?, fallback: String): String {
     if (error == null) return fallback
-    val root = generateSequence(error) { it.cause }.lastOrNull() ?: error
+    val causes = generateSequence(error) { it.cause }.toList()
+    val root = causes.lastOrNull() ?: error
     return when {
+        causes.any { it is com.google.firebase.ai.type.QuotaExceededException } ->
+            "AI stylist quota is temporarily busy. Please wait a few seconds and retry."
+        causes.any { it is com.google.firebase.ai.type.RequestTimeoutException } ->
+            "Zari AI timed out while thinking. Please check your connection and try again."
         root is FirebaseNetworkException || root is UnknownHostException || root is SocketTimeoutException ->
             "Network connection unavailable. Please check your internet and try again."
         error is FirebaseFirestoreException -> when (error.code) {
@@ -147,6 +185,100 @@ fun writeLookbookSpreadImageToCache(
     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
 }.getOrNull()
 
+fun loadDownsampledBitmapFromUri(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+    return try {
+        val appContext = context.applicationContext
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        appContext.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = 1
+        while ((bounds.outWidth / sampleSize) > maxDim * 2 || (bounds.outHeight / sampleSize) > maxDim * 2) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize.coerceAtLeast(1) }
+        appContext.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, opts)
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+fun saveSanitizedGarmentImageToInternal(
+    context: Context,
+    sourceUri: Uri,
+    maxDim: Int = 1280
+): Uri? {
+    var decoded: Bitmap? = null
+    var rotated: Bitmap? = null
+    var scaled: Bitmap? = null
+    return try {
+        val appContext = context.applicationContext
+        decoded = loadDownsampledBitmapFromUri(appContext, sourceUri, maxDim) ?: return null
+
+        val exifOrientation = runCatching {
+            appContext.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val matrix = Matrix().apply {
+            when (exifOrientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    postRotate(90f)
+                    postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    postRotate(270f)
+                    postScale(-1f, 1f)
+                }
+            }
+        }
+        rotated = if (!matrix.isIdentity) {
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        } else {
+            decoded
+        }
+
+        scaled = if (rotated.width > maxDim || rotated.height > maxDim) {
+            val ratio = maxDim.toFloat() / maxOf(rotated.width, rotated.height).toFloat()
+            Bitmap.createScaledBitmap(
+                rotated,
+                (rotated.width * ratio).toInt().coerceAtLeast(1),
+                (rotated.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            rotated
+        }
+
+        // Re-encoding as fresh JPEG strips all EXIF GPS, camera serial, and personal metadata tags.
+        val dir = File(appContext.filesDir, "wardrobe").apply { mkdirs() }
+        val outFile = File(dir, "g_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(6)}.jpg")
+        FileOutputStream(outFile).use { fos ->
+            scaled.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+        }
+        Uri.fromFile(outFile)
+    } catch (_: Exception) {
+        null
+    } finally {
+        if (scaled != null && scaled !== rotated && !scaled.isRecycled) scaled.recycle()
+        if (rotated != null && rotated !== decoded && !rotated.isRecycled) rotated.recycle()
+        if (decoded != null && !decoded.isRecycled) decoded.recycle()
+    }
+}
+
 fun deleteManagedGarmentImageIfOrphaned(
     context: Context,
     imageUri: String,
@@ -165,11 +297,18 @@ fun deleteManagedGarmentImageIfOrphaned(
     }
 }
 
+fun cleanupTransientLocalCaches(context: Context) {
+    val appContext = context.applicationContext
+    runCatching { File(appContext.cacheDir, "captures").deleteRecursively() }
+    runCatching { File(appContext.cacheDir, "exports").deleteRecursively() }
+    runCatching { File(appContext.cacheDir, "lookbook").deleteRecursively() }
+    ZariImageLoader.clearCaches(appContext)
+}
+
 fun cleanupAllLocalWardrobeFiles(context: Context) {
-    runCatching { File(context.filesDir, "wardrobe").deleteRecursively() }
-    runCatching { File(context.cacheDir, "captures").deleteRecursively() }
-    runCatching { File(context.cacheDir, "exports").deleteRecursively() }
-    runCatching { File(context.cacheDir, "lookbook").deleteRecursively() }
+    val appContext = context.applicationContext
+    runCatching { File(appContext.filesDir, "wardrobe").deleteRecursively() }
+    cleanupTransientLocalCaches(appContext)
 }
 
 data class GoogleIdTokenValidationResult(

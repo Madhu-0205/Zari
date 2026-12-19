@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.AppLanguage
 import com.example.core.AppThemeMode
+import com.example.data.local.EncryptedStorageManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -61,8 +62,13 @@ class UserPreferencesStore(private val context: Context) {
         context.dataStore.edit { it[Keys.REDUCED_MOTION] = enabled }
     }
 
+    private val encryptedStorage by lazy {
+        EncryptedStorageManager.getInstance(context.applicationContext)
+    }
+
     suspend fun setAiPhotoConsent(granted: Boolean) {
         context.dataStore.edit { it[Keys.AI_PHOTO_CONSENT] = granted }
+        runCatching { encryptedStorage.putEncryptedBoolean("ai_photo_consent", granted) }
     }
 
     suspend fun setDailyReminder(enabled: Boolean) {
@@ -79,9 +85,11 @@ class UserPreferencesStore(private val context: Context) {
 
     suspend fun setPrivacyScreenShield(enabled: Boolean) {
         context.dataStore.edit { it[Keys.PRIVACY_SCREEN_SHIELD] = enabled }
+        runCatching { encryptedStorage.putEncryptedBoolean("privacy_screen_shield", enabled) }
     }
 
     suspend fun clearAll() {
         context.dataStore.edit { it.clear() }
+        runCatching { encryptedStorage.clearAll() }
     }
 }

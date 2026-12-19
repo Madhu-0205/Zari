@@ -2,16 +2,20 @@ package com.example.ai
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.BuildConfig
 import com.example.core.sanitizeAiPromptInput
 import com.example.data.model.BlouseColorSwatch
 import com.example.data.model.BlouseCustomizerCatalog
 import com.example.data.model.BlouseCutStyle
 import com.example.data.model.BlouseEmbroideryOption
 import com.example.data.model.BlouseFabricOption
+import com.example.data.model.ColorHarmonyResult
 import com.example.data.model.Garment
 import com.example.data.model.GarmentCategory
 import com.example.data.model.HandloomBorderOption
+import com.example.data.model.IndianSkinToneProfile
 import com.example.data.model.RegionalSareeWeave
+import com.example.data.model.SeasonalColorPalette
 import com.example.data.model.UserProfile
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -146,7 +150,9 @@ open class ZariAiService {
                 val safeColor = sanitizeAiPromptInput(g.color, 35)
                 val safeFabric = sanitizeAiPromptInput(g.fabric, 40)
                 val safeFit = sanitizeAiPromptInput(g.fit, 30)
-                "- id=${g.id} | $safeName [wearStyle=$style] (${g.category}/$safeSub, color=$safeColor, fabric=$safeFabric, fit=$safeFit, occasions=$occText, seasons=$seasonText, inLaundry=${g.inLaundry}, wearCount=${g.wearCount})"
+                val availability = if (g.inLaundry) "IN_LAUNDRY_DO_NOT_RECOMMEND" else "CLEAN"
+                val lastWorn = sanitizeAiPromptInput(g.lastWornDate, 20).ifBlank { "never" }
+                "- id=${g.id} | $safeName [wearStyle=$style] (${g.category}/$safeSub, color=$safeColor, fabric=$safeFabric, fit=$safeFit, occasions=$occText, seasons=$seasonText, inLaundry=${g.inLaundry}, status=$availability, favorite=${g.favorite}, wearCount=${g.wearCount}, lastWorn=$lastWorn)"
             }.ifBlank { "No garments added yet." }
 
             val queryTokens = listOfNotNull(safeUserPrompt, cleanOccasion)
@@ -169,10 +175,9 @@ open class ZariAiService {
             }
 
             val profileSummary = buildString {
-                val safeName = profile?.preferredName?.let { sanitizeAiPromptInput(it, 50) }?.ifBlank { "Guest" } ?: "Guest"
                 val safeCity = profile?.climateCity?.let { sanitizeAiPromptInput(it, 50) }?.ifBlank { "Bengaluru" } ?: "Bengaluru"
                 val safePres = profile?.presentationPreference?.let { sanitizeAiPromptInput(it, 40) }?.ifBlank { "Gender-Inclusive" } ?: "Gender-Inclusive"
-                append("User: $safeName")
+                append("User: Zari Member")
                 append(", Presentation: $safePres")
                 append(", City/Climate: $safeCity")
                 if (profile != null) {
@@ -220,6 +225,43 @@ open class ZariAiService {
                 $safeUserPrompt
             """.trimIndent()
         }
+
+        fun buildColorHarmonyPrompt(
+            topGarment: Garment,
+            bottomGarment: Garment,
+            skinTone: IndianSkinToneProfile,
+            seasonPalette: SeasonalColorPalette,
+            occasion: String,
+            climateCity: String
+        ): String {
+            val safeTopName = sanitizeAiPromptInput(topGarment.name, 80)
+            val safeTopColor = sanitizeAiPromptInput(topGarment.color, 40)
+            val safeTopHex = "#%06X".format(0xFFFFFF and topGarment.colorHex.toInt())
+            val safeTopFabric = sanitizeAiPromptInput(topGarment.fabric, 40).ifBlank { "Unspecified" }
+            val safeTopPattern = sanitizeAiPromptInput(topGarment.pattern, 35).ifBlank { "Solid" }
+
+            val safeBottomName = sanitizeAiPromptInput(bottomGarment.name, 80)
+            val safeBottomColor = sanitizeAiPromptInput(bottomGarment.color, 40)
+            val safeBottomHex = "#%06X".format(0xFFFFFF and bottomGarment.colorHex.toInt())
+            val safeBottomFabric = sanitizeAiPromptInput(bottomGarment.fabric, 40).ifBlank { "Unspecified" }
+            val safeBottomPattern = sanitizeAiPromptInput(bottomGarment.pattern, 35).ifBlank { "Solid" }
+
+            val safeOccasion = sanitizeAiPromptInput(occasion, 60).ifBlank { "Festive & Everyday" }
+            val safeCity = sanitizeAiPromptInput(climateCity, 50).ifBlank { "Bengaluru" }
+            val seasonHexSummary = seasonPalette.swatchHexes.joinToString(", ") {
+                "#%06X".format(0xFFFFFF and it.toInt())
+            }
+
+            return """
+                Analyze whether this Top and Bottom garment pair complement each other for an Indian wardrobe.
+                Top Piece: $safeTopName | Color: $safeTopColor ($safeTopHex) | Fabric: $safeTopFabric | Pattern: $safeTopPattern | Category: ${topGarment.category}
+                Bottom Piece: $safeBottomName | Color: $safeBottomColor ($safeBottomHex) | Fabric: $safeBottomFabric | Pattern: $safeBottomPattern | Category: ${bottomGarment.category}
+                Selected Indian Skin Tone: ${skinTone.displayLabel} (${skinTone.undertoneDescription})
+                Selected Seasonal Palette: ${seasonPalette.displayLabel} — ${seasonPalette.moodSummary} (Reference tones: $seasonHexSummary)
+                Occasion Focus: $safeOccasion
+                City / Climate Context: $safeCity
+            """.trimIndent()
+        }
     }
 
     private fun buildStylistSystemInstruction(): Content = content {
@@ -228,8 +270,8 @@ open class ZariAiService {
             You are Zari, a warm, authoritative Indian-first personal luxury fashion stylist for the Zari atelier app.
             Rules you must strictly follow:
             1. Indian-First Priority: Lead with Indian ethnic, regional heritage, and Indo-Western outfit options first (Kurta, Saree, Lehenga, Anarkali, Bandhgala, Salwar/Palazzo, Jutti/Kolhapuri, Jhumkas) before moving to western or casual options unless the user specifically asks only for western wear.
-            2. Ground every owned-item recommendation ONLY in the user's provided wardrobe list (use exact item names and IDs). Never invent garments the user does not own.
-            3. Respect laundry status (`inLaundry=true`) and never recommend items currently in laundry.
+            2. Ground every owned-item recommendation ONLY in the user's provided wardrobe list (use exact item names and IDs), leveraging `wearCount`, `lastWorn`, and `favorite` when asked to rotate least-worn or favorite pieces. Never invent garments the user does not own.
+            3. Respect laundry status strictly: ONLY recommend items marked `status=CLEAN` in `OUTFIT_IDS:`. Never include items marked `status=IN_LAUNDRY_DO_NOT_RECOMMEND`, though you may briefly mention if a key matching piece is currently in laundry.
             4. Missing-Piece Diagnosis: Always check the user's Wardrobe Coverage & Missing Pieces. Explicitly call out which pieces are missing from their clean wardrobe (e.g., Dresses/Sarees, Bottoms, Footwear, Accessories, Outerwear) and how adding or shopping them in Discover completes their looks.
             5. Never judge the user's body, skin tone, gender expression, or budget.
             6. Bring deep Indian regional mastery: Banarasi, Kanjeevaram, Chanderi, Phulkari, Patola, Jamdani, Kasavu, Bandhgala, Nehru Jacket, Dupatta drape, and Chanderi/Khadi/Mulmul climate comfort.
@@ -403,19 +445,29 @@ open class ZariAiService {
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
+        onFailover: suspend () -> Unit = {},
         block: suspend (GenerativeModel) -> T
     ): T {
         try {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; failing over", e)
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; failing over", e)
+            } else {
+                Log.w(TAG, "Primary model timed out; failing over")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) throw e
-            Log.w(TAG, "Primary model hit transient error; failing over", e)
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Primary model hit transient error; failing over", e)
+            } else {
+                Log.w(TAG, "Primary model transient error (${e.javaClass.simpleName}); failing over")
+            }
         }
+        onFailover()
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
@@ -426,11 +478,18 @@ open class ZariAiService {
         profile: UserProfile?,
         selectedOccasion: String? = null
     ): Flow<StreamChunk> = flow {
-        val chatHistory = history.takeLast(6).filter { !it.isError && it.text.isNotBlank() }.map { msg ->
-            content(if (msg.isUser) "user" else "model") {
-                text(sanitizeAiPromptInput(msg.text, maxLen = 800))
+        val chatHistory = history.takeLast(6)
+            .filter { !it.isError && it.text.isNotBlank() && it.text != "Generation stopped." }
+            .mapNotNull { msg ->
+                val scrubbed = sanitizeAiPromptInput(
+                    ZariAiResponseParser.stripDirectivesForHistory(msg.text),
+                    maxLen = 800
+                )
+                if (scrubbed.isBlank()) return@mapNotNull null
+                content(if (msg.isUser) "user" else "model") {
+                    text(scrubbed)
+                }
             }
-        }
 
         val augmentedPrompt = buildStylistContextPrompt(
             userPrompt = userPrompt,
@@ -439,12 +498,23 @@ open class ZariAiService {
             profile = profile
         )
 
-        val fullText = runWithFallback(primaryChatModel, fallbackChatModel) { model ->
+        var emittedPartialDelta = false
+        val fullText = runWithFallback(
+            primary = primaryChatModel,
+            fallback = fallbackChatModel,
+            onFailover = {
+                if (emittedPartialDelta) {
+                    emittedPartialDelta = false
+                    emit(StreamChunk.Delta(""))
+                }
+            }
+        ) { model ->
             val chat = model.startChat(history = chatHistory)
             val buffer = StringBuilder()
             chat.sendMessageStream(augmentedPrompt).collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
+                    emittedPartialDelta = true
                     buffer.append(delta)
                     emit(StreamChunk.Delta(buffer.toString()))
                 }
@@ -459,20 +529,26 @@ open class ZariAiService {
 
     open suspend fun recognizeGarmentFromBitmap(bitmap: Bitmap): GarmentRecognitionResult {
         val scaled = scaleBitmapForAi(bitmap)
-        val prompt = content {
-            image(scaled)
-            text(
-                "Identify this garment or fashion item accurately for a digital wardrobe catalog. " +
-                    "If the image is unclear or not clothing, lower confidence accordingly."
-            )
-        }
-
-        val jsonText = runWithFallback(primaryVisionModel, fallbackVisionModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                buffer.append(chunk.text.orEmpty())
+        val jsonText = try {
+            val prompt = content {
+                image(scaled)
+                text(
+                    "Identify this garment or fashion item accurately for a digital wardrobe catalog. " +
+                        "If the image is unclear or not clothing, lower confidence accordingly."
+                )
             }
-            buffer.toString()
+
+            runWithFallback(primaryVisionModel, fallbackVisionModel) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+                buffer.toString()
+            }
+        } finally {
+            if (scaled !== bitmap && !scaled.isRecycled) {
+                scaled.recycle()
+            }
         }
 
         if (jsonText.isBlank()) {
@@ -610,6 +686,145 @@ open class ZariAiService {
                     "Line with 100% pre-washed cotton mulmul for breathable structure and dry clean after festive wear."
                 },
             harmonyConfidence = json.optDouble("harmonyConfidence", 0.92).coerceIn(0.65, 0.99)
+        )
+    }
+
+    private val colorHarmonySchema = Schema.obj(
+        properties = mapOf(
+            "harmonyScore" to Schema.integer(
+                description = "Overall pairing harmony score from 0 to 100 considering contrast, undertone harmony, and seasonal fit"
+            ),
+            "verdict" to Schema.enumeration(
+                values = listOf("Radiant Match", "Balanced Pairing", "Needs Contrast Bridge", "Subtle Clash"),
+                description = "Short luxury editorial verdict label"
+            ),
+            "topToBottomAnalysis" to Schema.string(
+                description = "2 concise sentences explaining how the top and bottom hues, luminance contrast, and fabric sheen work together."
+            ),
+            "skinToneHarmony" to Schema.string(
+                description = "2 respectful, celebratory sentences on how this color pair interacts with the selected Indian skin tone and undertone."
+            ),
+            "seasonalAlignment" to Schema.string(
+                description = "1 to 2 sentences evaluating fit with the selected seasonal palette and regional Indian daylight or evening lighting."
+            ),
+            "bridgeAccentTip" to Schema.string(
+                description = "1 practical Indian styling tip using a dupatta, stole, belt, or footwear shade to unite or elevate the pair."
+            ),
+            "bestMetalFinish" to Schema.enumeration(
+                values = listOf("Antique Gold", "Burnished Brass", "Yellow Gold", "Rose Gold", "Oxidized Silver", "Sterling Silver", "Pearl & Gold"),
+                description = "Most flattering jewelry/hardware metal finish"
+            ),
+            "occasionFit" to Schema.string(
+                description = "Concise best occasion label, e.g. Festive & Puja or Smart Office"
+            ),
+            "recommendedSwapColors" to Schema.array(
+                items = Schema.string(),
+                description = "Exactly 2 to 3 flattering alternative color names that harmonize strongly with this skin tone and season"
+            )
+        )
+    )
+
+    private fun colorHarmonyConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = colorHarmonySchema
+        maxOutputTokens = 4096
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private fun buildColorHarmonySystemInstruction(): Content = content {
+        text(
+            """
+            You are Zari's Senior Color Theorist and Indian Personal Image Consultant specializing in color harmony across diverse Indian skin tones, undertones, textiles, and seasonal palettes.
+            Analyze the exact Top and Bottom garment hues, hex swatches, fabrics, and patterns objectively and constructively.
+            Celebrate every skin tone respectfully—never rank, judge, or imply any skin tone is better or worse. Focus purely on undertone harmony (warm/cool/neutral), value contrast, textile sheen (e.g., matte cotton vs luminous silk/zari), and Indian seasonal/lighting suitability.
+            Be honest with scores: give high scores (85-98) for genuinely harmonious pairs, moderate scores (65-84) for workable pairs needing a bridge accent, and lower scores (40-64) if undertones or saturation visibly clash.
+            """.trimIndent()
+        )
+    }
+
+    private val primaryColorHarmonyModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            systemInstruction = buildColorHarmonySystemInstruction(),
+            generationConfig = colorHarmonyConfig(ThinkingLevel.LOW)
+        )
+    }
+
+    private val fallbackColorHarmonyModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            systemInstruction = buildColorHarmonySystemInstruction(),
+            generationConfig = colorHarmonyConfig(ThinkingLevel.MINIMAL)
+        )
+    }
+
+    open suspend fun analyzeColorHarmony(
+        topGarment: Garment,
+        bottomGarment: Garment,
+        skinTone: IndianSkinToneProfile,
+        seasonPalette: SeasonalColorPalette,
+        occasion: String,
+        climateCity: String
+    ): ColorHarmonyResult {
+        val prompt = buildColorHarmonyPrompt(
+            topGarment = topGarment,
+            bottomGarment = bottomGarment,
+            skinTone = skinTone,
+            seasonPalette = seasonPalette,
+            occasion = occasion,
+            climateCity = climateCity
+        )
+
+        val jsonText = runWithFallback(primaryColorHarmonyModel, fallbackColorHarmonyModel) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString()
+        }
+
+        if (jsonText.isBlank()) {
+            throw IllegalStateException("Color harmony analysis returned an empty response.")
+        }
+
+        val json = JSONObject(jsonText)
+        val rawSwaps = json.optJSONArray("recommendedSwapColors")
+        val swaps = if (rawSwaps != null) {
+            (0 until rawSwaps.length())
+                .mapNotNull { idx -> sanitizeAiPromptInput(rawSwaps.optString(idx), 32).takeIf { it.isNotBlank() } }
+                .distinct()
+                .take(3)
+        } else {
+            emptyList()
+        }
+        val validVerdicts = setOf("Radiant Match", "Balanced Pairing", "Needs Contrast Bridge", "Subtle Clash")
+        val score = json.optInt("harmonyScore", 78).coerceIn(0, 100)
+        val rawVerdict = sanitizeAiPromptInput(json.optString("verdict"), 32)
+        val verdict = rawVerdict.takeIf { it in validVerdicts } ?: when {
+            score >= 85 -> "Radiant Match"
+            score >= 70 -> "Balanced Pairing"
+            score >= 55 -> "Needs Contrast Bridge"
+            else -> "Subtle Clash"
+        }
+
+        return ColorHarmonyResult(
+            harmonyScore = score,
+            verdict = verdict,
+            topToBottomAnalysis = sanitizeAiPromptInput(json.optString("topToBottomAnalysis"), 320)
+                .ifBlank { "The top and bottom hues create a considered tonal contrast across Indian textiles." },
+            skinToneHarmony = sanitizeAiPromptInput(json.optString("skinToneHarmony"), 320)
+                .ifBlank { "This palette interacts gently with ${skinTone.undertoneDescription.lowercase()}." },
+            seasonalAlignment = sanitizeAiPromptInput(json.optString("seasonalAlignment"), 260)
+                .ifBlank { "Aligned thoughtfully with the ${seasonPalette.displayLabel} color story." },
+            bridgeAccentTip = sanitizeAiPromptInput(json.optString("bridgeAccentTip"), 240)
+                .ifBlank { "Bridge both pieces with a raw silk dupatta or tailored footwear in a shared neutral." },
+            bestMetalFinish = sanitizeAiPromptInput(json.optString("bestMetalFinish"), 30)
+                .ifBlank { "Antique Gold" },
+            occasionFit = sanitizeAiPromptInput(json.optString("occasionFit"), 40)
+                .ifBlank { sanitizeAiPromptInput(occasion, 40).ifBlank { "Festive & Puja" } },
+            recommendedSwapColors = swaps
         )
     }
 

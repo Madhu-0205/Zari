@@ -163,7 +163,7 @@ fun Modifier.editorialPressScale(
 @Composable
 fun ZariWordmark(
     modifier: Modifier = Modifier,
-    subtitle: String = "INDIAN LUXURY ATELIER"
+    subtitle: String = "DIGITAL WARDROBE · INDIAN HERITAGE"
 ) {
     val tokens = LocalAtelierTokens.current
     Row(
@@ -172,15 +172,15 @@ fun ZariWordmark(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Surface(
-            modifier = Modifier.size(38.dp),
+            modifier = Modifier.size(40.dp),
             shape = RoundedCornerShape(10.dp),
-            color = Color(0xFF111015),
+            color = Color(0xFF090909),
             border = BorderStroke(1.dp, tokens.goldHairlineBorder)
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_zari_emblem),
-                    contentDescription = "Zari Atelier Crest",
+                    contentDescription = "Zari Indian Heritage Emblem",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )

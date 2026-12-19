@@ -606,5 +606,65 @@ class ExampleUnitTest {
         )
         assertTrue(OutfitEngine.computeCategoryWearFestiveMetrics(emptyList()).isEmpty())
     }
+
+    @Test
+    fun `category wear and festive metrics split festive vs everyday wears and surface unworn tiers`() {
+        val bandhgala = Garment(
+            id = "ow_1",
+            name = "Raw Silk Ivory Bandhgala",
+            category = GarmentCategory.OUTERWEAR.label,
+            fabric = "Tussar Raw Silk",
+            occasions = listOf("Wedding", "Festive", "Formal"),
+            wearCount = 12L
+        )
+        val overshirt = Garment(
+            id = "ow_2",
+            name = "Indigo Khadi Overshirt",
+            category = GarmentCategory.OUTERWEAR.label,
+            fabric = "Handspun Khadi",
+            occasions = listOf("Everyday", "Travel"),
+            wearCount = 8L
+        )
+        val unwornJhumkas = Garment(
+            id = "acc_1",
+            name = "Kundan Chandbali Jhumkas",
+            category = GarmentCategory.ACCESSORIES.label,
+            fabric = "Gold Plated Brass",
+            occasions = listOf("Wedding", "Sangeet"),
+            wearCount = 0L
+        )
+
+        assertTrue(OutfitEngine.garmentFestiveSuitabilityScore(bandhgala) >= 75)
+        assertTrue(OutfitEngine.garmentFestiveSuitabilityScore(overshirt) < 55)
+        assertTrue(OutfitEngine.garmentFestiveSuitabilityScore(unwornJhumkas) >= 75)
+
+        val summary = OutfitEngine.computeAnalytics(listOf(overshirt, unwornJhumkas, bandhgala))
+        val metrics = summary.categoryWearFestiveMetrics
+        assertEquals(2, metrics.size)
+        // Canonical Indian-first order places Outerwear before Accessories
+        assertEquals(GarmentCategory.OUTERWEAR.label, metrics[0].category)
+        assertEquals(GarmentCategory.ACCESSORIES.label, metrics[1].category)
+
+        val outerwear = metrics[0]
+        assertEquals(2, outerwear.itemCount)
+        assertEquals(20L, outerwear.totalWears)
+        assertEquals(10.0f, outerwear.averageWears, 0.01f)
+        assertEquals(1, outerwear.festiveReadyCount)
+        assertEquals(12L, outerwear.festiveWears)
+        assertEquals(8L, outerwear.everydayWears)
+        assertEquals(0, outerwear.unwornCount)
+        assertEquals(100, outerwear.wearFrequencyIndex)
+        assertEquals("High Rotation", outerwear.wearTierLabel)
+        assertEquals("Raw Silk Ivory Bandhgala", outerwear.highlightPieceName)
+
+        val accessories = metrics[1]
+        assertEquals(0L, accessories.totalWears)
+        assertEquals(0, accessories.wearFrequencyIndex)
+        assertEquals(1, accessories.unwornCount)
+        assertEquals("Unworn", accessories.wearTierLabel)
+        assertEquals("Celebration Ready", accessories.festiveTierLabel)
+        assertEquals(1, accessories.festiveReadyCount)
+    }
 }
+
 

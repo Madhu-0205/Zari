@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.DailyWeatherForecast
 import com.example.data.model.FestiveCalendarEvent
 import com.example.data.model.FestiveEventCategory
 import com.example.data.model.Garment
@@ -113,7 +114,8 @@ fun MonthlyOutfitCalendarCard(
     onNextMonth: () -> Unit,
     onJumpToToday: () -> Unit,
     modifier: Modifier = Modifier,
-    festiveEventsByDate: Map<String, List<FestiveCalendarEvent>> = emptyMap()
+    festiveEventsByDate: Map<String, List<FestiveCalendarEvent>> = emptyMap(),
+    weatherByDate: Map<String, DailyWeatherForecast> = emptyMap()
 ) {
     val tokens = LocalAtelierTokens.current
     val monthTitle = remember(year, monthZeroBased) {
@@ -238,6 +240,7 @@ fun MonthlyOutfitCalendarCard(
                             PlannerOccasionFilter.WORK -> false
                         }
                     }
+                    val dayWeather = weatherByDate[cell.dateKey]
 
                     val containerColor = when {
                         isSelected -> MaterialTheme.colorScheme.primary
@@ -293,7 +296,7 @@ fun MonthlyOutfitCalendarCard(
                                 ),
                                 color = textColor
                             )
-                            if (filteredEntries.isNotEmpty() || dayFestiveEvents.isNotEmpty()) {
+                            if (filteredEntries.isNotEmpty() || dayFestiveEvents.isNotEmpty() || dayWeather?.needsRainGear == true) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                     filteredEntries.take(2).forEach { entry ->
                                         val isCelebration = entry.matchesOccasionFilter(PlannerOccasionFilter.WEDDING) ||
@@ -317,6 +320,14 @@ fun MonthlyOutfitCalendarCard(
                                                 .size(5.dp)
                                                 .clip(CircleShape)
                                                 .background(if (isSelected) MaterialTheme.colorScheme.onPrimary else tokens.zariGold)
+                                        )
+                                    }
+                                    if (dayWeather?.needsRainGear == true) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isSelected) MaterialTheme.colorScheme.onPrimary else Color(0xFF2D6DA3))
                                         )
                                     }
                                 }

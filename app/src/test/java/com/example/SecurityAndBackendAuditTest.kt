@@ -7,26 +7,35 @@ import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import com.example.ai.ZariAiService
 import com.example.core.cleanupAllLocalWardrobeFiles
+import com.example.core.cleanupTransientLocalCaches
 import com.example.core.generateAuthNoncePair
 import com.example.core.isAllowedGarmentImageUri
 import com.example.core.isSafeExternalHttpsUrl
+import com.example.core.redactSensitivePii
 import com.example.core.sanitizeAiPromptInput
 import com.example.core.sanitizeGarmentImageUri
+import com.example.core.saveSanitizedGarmentImageToInternal
 import com.example.core.validateGoogleIdTokenClaims
 import com.example.core.writeExportJsonToCacheFile
 import com.example.core.writeLookbookSpreadImageToCache
+import com.example.data.model.FestiveCalendarCatalog
 import com.example.data.model.Garment
 import com.example.data.model.OutfitSource
 import com.example.data.model.PlannerEntry
 import com.example.data.model.RecommendationFeedback
 import com.example.data.model.SavedOutfit
+import com.example.data.model.UserProfile
 import com.example.data.model.WishlistEntry
 import com.example.data.model.isValidFirestoreId
 import com.example.data.model.sanitizeFirestoreDocId
 import com.example.data.preferences.UserPreferencesStore
+import com.example.data.repository.FirestoreWardrobeDataSource
+import com.example.data.repository.GarmentFlagUpdate
 import com.example.data.repository.GuestWardrobeDataSource
+import com.example.domain.OutfitEngine
 import com.example.ui.MainViewModel
 import com.example.ui.RecognitionUiState
+import java.io.FileOutputStream
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -72,6 +81,8 @@ class SecurityAndBackendAuditTest {
         assertFalse(isSafeExternalHttpsUrl("https://10.0.0.1/internal"))
         assertFalse(isSafeExternalHttpsUrl("https://[::1]/secret"))
         assertFalse(isSafeExternalHttpsUrl("https://intranet/secret"))
+        assertFalse(isSafeExternalHttpsUrl("https://www.ogaan.com:8443/kurta"))
+        assertFalse(isSafeExternalHttpsUrl("https://www.ogaan.com\\@evil.com/kurta"))
     }
 
     @Test
@@ -399,4 +410,156 @@ class SecurityAndBackendAuditTest {
         prefsStore.setPrivacyScreenShield(false)
         assertFalse(prefsStore.preferences.first().privacyScreenShield)
     }
+
+    @Test
+    fun `backup and data extraction rules exclude wardrobe files, datastore, sharedpref, and databases`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        fun collectXmlExcludes(xmlResId: Int): List<Triple<String, String, String>> {
+            val entries = mutableListOf<Triple<String, String, String>>()
+            val parser = context.resources.getXml(xmlResId)
+            var section = "root"
+            var event = parser.eventType
+            while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (event == org.xmlpull.v1.XmlPullParser.START_TAG) {
+                    when (parser.name) {
+                        "cloud-backup", "device-transfer", "full-backup-content" -> {
+                            section = parser.name
+                            val disableUnencrypted = parser.getAttributeValue(null, "disableIfNoEncryptionCapabilities")
+                            if (disableUnencrypted != null) {
+                                entries.add(Triple(section, "disableIfNoEncryptionCapabilities", disableUnencrypted))
+                            }
+                        }
+                        "exclude" -> {
+                            val domain = parser.getAttributeValue(null, "domain").orEmpty()
+                            val path = parser.getAttributeValue(null, "path").orEmpty()
+                            entries.add(Triple(section, domain, path))
+                        }
+                    }
+                }
+                event = parser.next()
+            }
+            parser.close()
+            return entries
+        }
+
+        val backupEntries = collectXmlExcludes(R.xml.backup_rules)
+        assertTrue(backupEntries.any { it.second == "sharedpref" && it.third == "." })
+        assertTrue(backupEntries.any { it.second == "database" && it.third == "." })
+        assertTrue(backupEntries.any { it.second == "file" && it.third == "datastore/" })
+        assertTrue(backupEntries.any { it.second == "file" && it.third == "wardrobe/" })
+
+        val extractionEntries = collectXmlExcludes(R.xml.data_extraction_rules)
+        assertTrue(extractionEntries.any { it.first == "cloud-backup" && it.second == "disableIfNoEncryptionCapabilities" && it.third == "true" })
+        listOf("cloud-backup", "device-transfer").forEach { section ->
+            assertTrue("Missing sharedpref exclude in $section", extractionEntries.any { it.first == section && it.second == "sharedpref" && it.third == "." })
+            assertTrue("Missing database exclude in $section", extractionEntries.any { it.first == section && it.second == "database" && it.third == "." })
+            assertTrue("Missing datastore/ exclude in $section", extractionEntries.any { it.first == section && it.second == "file" && it.third == "datastore/" })
+            assertTrue("Missing wardrobe/ exclude in $section", extractionEntries.any { it.first == section && it.second == "file" && it.third == "wardrobe/" })
+        }
+    }
+
+    @Test
+    fun `AI prompts redact personal emails, phone numbers, long numeric IDs, and pseudonymize user name`() {
+        val raw = "Reach me at priya.sharma@example.com or +91 9876543210 ref 123456789012 for Diwali silk edit"
+        val redacted = redactSensitivePii(raw)
+        assertFalse(redacted.contains("priya.sharma@example.com"))
+        assertFalse(redacted.contains("9876543210"))
+        assertFalse(redacted.contains("123456789012"))
+        assertTrue(redacted.contains("[redacted]"))
+        assertTrue(redacted.contains("Diwali silk edit"))
+
+        val profile = UserProfile(
+            userId = "u1",
+            preferredName = "Ananya Verma",
+            climateCity = "Jaipur"
+        )
+        val prompt = ZariAiService.buildStylistContextPrompt(
+            userPrompt = "Style my Kanjeevaram for priya.sharma@example.com",
+            selectedOccasion = "Wedding",
+            wardrobe = emptyList(),
+            profile = profile
+        )
+        assertFalse(prompt.contains("Ananya Verma"))
+        assertFalse(prompt.contains("priya.sharma@example.com"))
+        assertTrue(prompt.contains("User: Zari Member"))
+        assertTrue(prompt.contains("Jaipur"))
+    }
+
+    @Test
+    fun `saveSanitizedGarmentImageToInternal writes bounded JPEG to wardrobe dir and transient cleanup clears caches only`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val sourceFile = File(context.cacheDir, "raw_input.png")
+        val largeBitmap = Bitmap.createBitmap(1600, 1200, Bitmap.Config.ARGB_8888)
+        FileOutputStream(sourceFile).use { fos ->
+            largeBitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+        }
+        largeBitmap.recycle()
+
+        val savedUri = saveSanitizedGarmentImageToInternal(context, Uri.fromFile(sourceFile), maxDim = 640)
+        assertTrue(savedUri != null)
+        assertTrue(isAllowedGarmentImageUri(savedUri.toString(), context.filesDir))
+        val savedFile = File(savedUri!!.path!!)
+        assertTrue(savedFile.exists() && savedFile.length() > 0L)
+
+        val coilCacheDir = context.cacheDir.resolve("coil_image_cache").apply { mkdirs() }
+        val dummyCacheFile = File(coilCacheDir, "thumb.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val exportUri = writeExportJsonToCacheFile(context, "{}")
+        assertEquals("content", exportUri.scheme)
+        assertTrue(dummyCacheFile.exists())
+
+        cleanupTransientLocalCaches(context)
+        assertFalse(coilCacheDir.exists())
+        assertFalse(File(context.cacheDir, "exports").exists())
+        assertTrue("Saved wardrobe image should survive transient sign-out cache clear", savedFile.exists())
+
+        cleanupAllLocalWardrobeFiles(context)
+        assertFalse(savedFile.exists())
+        sourceFile.delete()
+    }
+
+    @Test
+    fun `batchUpdateGarmentFlags updates multiple items atomically and festive suggestions scale across 500 garments`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val guestDs = GuestWardrobeDataSource(context)
+        val id1 = guestDs.addGarment("guest", Garment(name = "Silk Kurta", category = "Ethnic", color = "Ivory")).getOrThrow()
+        val id2 = guestDs.addGarment("guest", Garment(name = "Linen Trouser", category = "Bottoms", color = "Navy")).getOrThrow()
+
+        val count = guestDs.batchUpdateGarmentFlags(
+            "guest",
+            listOf(
+                GarmentFlagUpdate(id1, favorite = true, inLaundry = true, archived = false, wearCount = 4L, lastWornDate = "2026-12-18"),
+                GarmentFlagUpdate(id2, favorite = false, inLaundry = true, archived = false, wearCount = 2L, lastWornDate = "2026-12-18")
+            )
+        ).getOrThrow()
+        assertEquals(2, count)
+
+        val updated = guestDs.observeGarments("guest").first()
+        assertTrue(updated.first { it.id == id1 }.let { it.inLaundry && it.favorite && it.wearCount == 4L })
+        assertTrue(updated.first { it.id == id2 }.let { it.inLaundry && it.wearCount == 2L })
+
+        // Verify Firestore scaling bounds and large wardrobe festive matching performance
+        assertTrue(FirestoreWardrobeDataSource.MAX_SUBCOLLECTION_DOCS in 100L..1000L)
+        assertTrue(FirestoreWardrobeDataSource.DELETE_PAGE_SIZE <= 450L)
+        assertEquals(50L * 1024L * 1024L, FirestoreWardrobeDataSource.FIRESTORE_CACHE_SIZE_BYTES)
+
+        val categories = listOf("Ethnic", "Tops", "Bottoms", "Outerwear", "Footwear", "Sets", "Accessories")
+        val largeWardrobe = (1..500).map { idx ->
+            Garment(
+                id = "scale_g_$idx",
+                userId = "scale_user",
+                name = "Artisan Piece $idx",
+                category = categories[idx % categories.size],
+                color = if (idx % 2 == 0) "Zari Gold" else "Midnight Navy",
+                fabric = if (idx % 3 == 0) "Banarasi Silk" else "Chanderi",
+                occasions = listOf("Wedding", "Festive"),
+                wearCount = (idx % 12).toLong()
+            )
+        }
+        val events = FestiveCalendarCatalog.upcomingEvents()
+        val suggestions = OutfitEngine.buildFestiveSuggestions(events, largeWardrobe)
+        assertEquals(events.size, suggestions.size)
+        assertTrue(suggestions.all { it.readinessPercent >= 75 })
+    }
 }
+

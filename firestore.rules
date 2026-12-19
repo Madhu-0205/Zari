@@ -8,11 +8,14 @@ service cloud.firestore {
 
     function isSignedIn() {
       return request.auth != null &&
+             (!('provider_id' in request.auth.token) ||
+              request.auth.token.provider_id != 'anonymous') &&
              (!('firebase' in request.auth.token) ||
               !('sign_in_provider' in request.auth.token.firebase) ||
               request.auth.token.firebase.sign_in_provider != 'anonymous') &&
              (!('email' in request.auth.token) ||
-              request.auth.token.email_verified == true);
+              ('email_verified' in request.auth.token &&
+               request.auth.token.email_verified == true));
     }
 
     function incoming() {
@@ -49,7 +52,17 @@ service cloud.firestore {
              (val.size() < 2 || (val[1] is string && val[1].size() <= 80)) &&
              (val.size() < 3 || (val[2] is string && val[2].size() <= 80)) &&
              (val.size() < 4 || (val[3] is string && val[3].size() <= 80)) &&
-             (val.size() < 5 || (val[4] is string && val[4].size() <= 80));
+             (val.size() < 5 || (val[4] is string && val[4].size() <= 80)) &&
+             (val.size() < 6 || (val[5] is string && val[5].size() <= 80)) &&
+             (val.size() < 7 || (val[6] is string && val[6].size() <= 80)) &&
+             (val.size() < 8 || (val[7] is string && val[7].size() <= 80)) &&
+             (val.size() < 9 || (val[8] is string && val[8].size() <= 80)) &&
+             (val.size() < 10 || (val[9] is string && val[9].size() <= 80)) &&
+             (val.size() < 11 || (val[10] is string && val[10].size() <= 80)) &&
+             (val.size() < 12 || (val[11] is string && val[11].size() <= 80)) &&
+             (val.size() < 13 || (val[12] is string && val[12].size() <= 80)) &&
+             (val.size() < 14 || (val[13] is string && val[13].size() <= 80)) &&
+             (val.size() < 15 || (val[14] is string && val[14].size() <= 80));
     }
 
     function isIdList(val, minSize, maxSize) {
@@ -60,7 +73,17 @@ service cloud.firestore {
              (val.size() < 2 || isValidId(val[1])) &&
              (val.size() < 3 || isValidId(val[2])) &&
              (val.size() < 4 || isValidId(val[3])) &&
-             (val.size() < 5 || isValidId(val[4]));
+             (val.size() < 5 || isValidId(val[4])) &&
+             (val.size() < 6 || isValidId(val[5])) &&
+             (val.size() < 7 || isValidId(val[6])) &&
+             (val.size() < 8 || isValidId(val[7])) &&
+             (val.size() < 9 || isValidId(val[8])) &&
+             (val.size() < 10 || isValidId(val[9])) &&
+             (val.size() < 11 || isValidId(val[10])) &&
+             (val.size() < 12 || isValidId(val[11])) &&
+             (val.size() < 13 || isValidId(val[12])) &&
+             (val.size() < 14 || isValidId(val[13])) &&
+             (val.size() < 15 || isValidId(val[14]));
     }
 
     function isValidImageUri(uri) {

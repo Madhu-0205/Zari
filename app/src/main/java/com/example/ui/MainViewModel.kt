@@ -4,18 +4,29 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.ai.AiChatMessage
 import com.example.ai.BlouseAiDesignRecommendation
 import com.example.ai.GarmentRecognitionResult
 import com.example.ai.StreamChunk
+import com.example.ai.ZariAiResponseParser
 import com.example.ai.ZariAiService
 import com.example.core.AppLanguage
+import com.example.core.AppRateLimits
 import com.example.core.AppThemeMode
+import com.example.core.RateLimitBlockReason
+import com.example.core.RateLimitDecision
+import com.example.core.ZariRateLimitRegistry
+import com.example.core.redactSensitivePii
 import com.example.core.safeUserErrorMessage
+import com.google.firebase.ai.type.QuotaExceededException
+import kotlinx.coroutines.delay
 import com.example.data.model.BlouseAtelierSelection
 import com.example.data.model.CanonicalProduct
 import com.example.data.model.CatalogData
 import com.example.data.model.CatalogSort
+import com.example.data.model.CityWeatherSnapshot
+import com.example.data.model.ColorHarmonyResult
 import com.example.data.model.FeedbackAction
 import com.example.data.model.FestiveCalendarCatalog
 import com.example.data.model.FestiveCalendarEvent
@@ -23,12 +34,15 @@ import com.example.data.model.FestiveEventCategory
 import com.example.data.model.FestiveWardrobeSuggestion
 import com.example.data.model.Garment
 import com.example.data.model.GarmentCategory
+import com.example.data.model.IndianSkinToneProfile
 import com.example.data.model.RegionalSareeWeave
 import com.example.data.model.MarketplaceCategory
 import com.example.data.model.OutfitSource
 import com.example.data.model.PlannerEntry
 import com.example.data.model.SavedOutfit
+import com.example.data.model.SeasonalColorPalette
 import com.example.data.model.SmartBuyAnalysis
+import com.example.data.model.SmartDailyOutfitRecommendation
 import com.example.data.model.TraditionOutfitData
 import com.example.data.model.TraditionRegionGroup
 import com.example.data.model.UserProfile
@@ -36,10 +50,14 @@ import com.example.data.model.WearStyleCategory
 import com.example.data.model.WishlistEntry
 import com.example.data.preferences.AppPreferences
 import com.example.data.preferences.UserPreferencesStore
+import com.example.data.repository.GarmentFlagUpdate
+import com.example.data.repository.OpenMeteoWeatherRepository
 import com.example.data.repository.WardrobeDataSource
+import com.example.data.repository.WeatherForecastRepository
 import com.example.domain.InspiredOutfitWardrobeMatch
 import com.example.domain.OutfitAccessoryPairingPlan
 import com.example.domain.OutfitEngine
+import com.example.domain.SmartCalendarPlannerEngine
 import com.example.domain.SustainabilityEngine
 import com.example.domain.WardrobeAnalyticsSummary
 import com.example.domain.WardrobeEcoProfile
@@ -86,6 +104,16 @@ sealed interface BlouseAiUiState {
     data class Error(val message: String) : BlouseAiUiState
 }
 
+sealed interface ColorHarmonyUiState {
+    data object Idle : ColorHarmonyUiState
+    data object Analyzing : ColorHarmonyUiState
+    data class Success(
+        val result: ColorHarmonyResult,
+        val pairKey: String
+    ) : ColorHarmonyUiState
+    data class Error(val message: String) : ColorHarmonyUiState
+}
+
 data class DiscoverFilterState(
     val query: String = "",
     val category: MarketplaceCategory = MarketplaceCategory.ALL,
@@ -106,7 +134,9 @@ class MainViewModel(
     private val dataSource: WardrobeDataSource,
     private val prefsStore: UserPreferencesStore,
     private val aiService: ZariAiService,
-    val currentUserId: String
+    val currentUserId: String,
+    private val rateLimits: ZariRateLimitRegistry = AppRateLimits.shared,
+    private val weatherRepository: WeatherForecastRepository = OpenMeteoWeatherRepository()
 ) : ViewModel() {
 
     val isGuest: Boolean get() = dataSource.isGuest
@@ -238,6 +268,28 @@ class MainViewModel(
 
     private var activeBlouseAiJob: Job? = null
 
+    private val _colorHarmonyState = MutableStateFlow<ColorHarmonyUiState>(ColorHarmonyUiState.Idle)
+    val colorHarmonyState: StateFlow<ColorHarmonyUiState> = _colorHarmonyState.asStateFlow()
+
+    private var activeColorHarmonyJob: Job? = null
+
+    private val _selectedWeatherCity = MutableStateFlow<String?>(null)
+    val effectiveWeatherCity: StateFlow<String> = combine(
+        _selectedWeatherCity,
+        profileState
+    ) { overrideCity, profileUi ->
+        val profileCity = (profileUi as? UiState.Success)?.data?.climateCity?.trim()
+        overrideCity?.takeIf { it.isNotBlank() }
+            ?: profileCity?.takeIf { it.isNotBlank() }
+            ?: "Bengaluru"
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "Bengaluru")
+
+    private val _weatherState = MutableStateFlow<UiState<CityWeatherSnapshot>>(UiState.Loading)
+    val weatherState: StateFlow<UiState<CityWeatherSnapshot>> = _weatherState.asStateFlow()
+
+    private var activeWeatherJob: Job? = null
+    private var lastLoadedWeatherCity: String? = null
+
     private val _selectedAiOccasion = MutableStateFlow("All")
     val selectedAiOccasion: StateFlow<String> = _selectedAiOccasion.asStateFlow()
 
@@ -249,7 +301,11 @@ class MainViewModel(
     private val _isAiStreaming = MutableStateFlow(false)
     val isAiStreaming: StateFlow<Boolean> = _isAiStreaming.asStateFlow()
 
+    private val _aiCooldownSeconds = MutableStateFlow(0)
+    val aiCooldownSeconds: StateFlow<Int> = _aiCooldownSeconds.asStateFlow()
+
     private var activeAiJob: Job? = null
+    private var aiCooldownJob: Job? = null
     private var lastUserPrompt: String? = null
     private var lastUserOccasion: String? = null
 
@@ -373,7 +429,11 @@ class MainViewModel(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val rootError = firestoreError ?: error
-                Log.w(TAG, errorFallback, rootError)
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, errorFallback, rootError)
+                } else {
+                    Log.w(TAG, "$errorFallback (${rootError.javaClass.simpleName})")
+                }
                 emit(UiState.Error(safeUserErrorMessage(rootError, errorFallback)))
             }
             .stateIn(
@@ -561,52 +621,56 @@ class MainViewModel(
     }
 
     fun batchSetLaundry(garmentIds: Set<String>, inLaundry: Boolean) {
-        val garments = (garmentsState.value as? UiState.Success)?.data.orEmpty()
+        val garmentById = (garmentsState.value as? UiState.Success)?.data?.associateBy { it.id }.orEmpty()
+        val updates = garmentIds.mapNotNull { gid ->
+            val g = garmentById[gid] ?: return@mapNotNull null
+            GarmentFlagUpdate(
+                garmentId = g.id,
+                favorite = g.favorite,
+                inLaundry = inLaundry,
+                archived = g.archived,
+                wearCount = g.wearCount,
+                lastWornDate = g.lastWornDate
+            )
+        }
+        if (updates.isEmpty()) return
         viewModelScope.launch {
-            var failures = 0
-            garmentIds.forEach { gid ->
-                val g = garments.firstOrNull { it.id == gid } ?: return@forEach
-                dataSource.toggleGarmentFlags(
-                    userId = currentUserId,
-                    garmentId = g.id,
-                    favorite = g.favorite,
-                    inLaundry = inLaundry,
-                    archived = g.archived,
-                    wearCount = g.wearCount,
-                    lastWornDate = g.lastWornDate
-                ).onFailure { failures++ }
-            }
-            _statusBanner.value = if (failures > 0) {
-                "Updated ${garmentIds.size - failures} piece(s); $failures failed."
-            } else if (inLaundry) {
-                "Moved ${garmentIds.size} piece(s) to laundry."
-            } else {
-                "Marked ${garmentIds.size} piece(s) clean and ready."
-            }
+            dataSource.batchUpdateGarmentFlags(currentUserId, updates)
+                .onSuccess { count ->
+                    _statusBanner.value = if (inLaundry) {
+                        "Moved $count piece(s) to laundry."
+                    } else {
+                        "Marked $count piece(s) clean and ready."
+                    }
+                }
+                .onFailure { e ->
+                    _statusBanner.value = safeUserErrorMessage(e, "Unable to update laundry batch.")
+                }
         }
     }
 
     fun batchArchive(garmentIds: Set<String>) {
-        val garments = (garmentsState.value as? UiState.Success)?.data.orEmpty()
+        val garmentById = (garmentsState.value as? UiState.Success)?.data?.associateBy { it.id }.orEmpty()
+        val updates = garmentIds.mapNotNull { gid ->
+            val g = garmentById[gid] ?: return@mapNotNull null
+            GarmentFlagUpdate(
+                garmentId = g.id,
+                favorite = g.favorite,
+                inLaundry = g.inLaundry,
+                archived = true,
+                wearCount = g.wearCount,
+                lastWornDate = g.lastWornDate
+            )
+        }
+        if (updates.isEmpty()) return
         viewModelScope.launch {
-            var failures = 0
-            garmentIds.forEach { gid ->
-                val g = garments.firstOrNull { it.id == gid } ?: return@forEach
-                dataSource.toggleGarmentFlags(
-                    userId = currentUserId,
-                    garmentId = g.id,
-                    favorite = g.favorite,
-                    inLaundry = g.inLaundry,
-                    archived = true,
-                    wearCount = g.wearCount,
-                    lastWornDate = g.lastWornDate
-                ).onFailure { failures++ }
-            }
-            _statusBanner.value = if (failures > 0) {
-                "Archived ${garmentIds.size - failures} piece(s); $failures failed."
-            } else {
-                "Archived ${garmentIds.size} piece(s)."
-            }
+            dataSource.batchUpdateGarmentFlags(currentUserId, updates)
+                .onSuccess { count ->
+                    _statusBanner.value = "Archived $count piece(s)."
+                }
+                .onFailure { e ->
+                    _statusBanner.value = safeUserErrorMessage(e, "Unable to archive selected pieces.")
+                }
         }
     }
 
@@ -630,20 +694,20 @@ class MainViewModel(
     fun markOutfitWornToday(outfit: SavedOutfit) {
         viewModelScope.launch {
             val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-            val garments = (garmentsState.value as? UiState.Success)?.data.orEmpty()
-            outfit.garmentIds.forEach { gid ->
-                val g = garments.firstOrNull { it.id == gid }
-                if (g != null) {
-                    dataSource.toggleGarmentFlags(
-                        userId = currentUserId,
-                        garmentId = g.id,
-                        favorite = g.favorite,
-                        inLaundry = g.inLaundry,
-                        archived = g.archived,
-                        wearCount = g.wearCount + 1L,
-                        lastWornDate = todayKey
-                    )
-                }
+            val garmentById = (garmentsState.value as? UiState.Success)?.data?.associateBy { it.id }.orEmpty()
+            val updates = outfit.garmentIds.distinct().mapNotNull { gid ->
+                val g = garmentById[gid] ?: return@mapNotNull null
+                GarmentFlagUpdate(
+                    garmentId = g.id,
+                    favorite = g.favorite,
+                    inLaundry = g.inLaundry,
+                    archived = g.archived,
+                    wearCount = g.wearCount + 1L,
+                    lastWornDate = todayKey
+                )
+            }
+            if (updates.isNotEmpty()) {
+                dataSource.batchUpdateGarmentFlags(currentUserId, updates)
             }
             val sig = outfit.garmentIds.sorted().joinToString("+").ifBlank { outfit.title.ifBlank { "worn_look" } }
             dataSource.recordFeedback(currentUserId, sig, FeedbackAction.WORN, outfit.occasion)
@@ -738,6 +802,101 @@ class MainViewModel(
         viewModelScope.launch {
             dataSource.deletePlannerEntry(currentUserId, entryId)
                 .onFailure { e -> _statusBanner.value = safeUserErrorMessage(e, "Could not remove planner entry.") }
+        }
+    }
+
+    fun ensureWeatherLoaded(preferredCity: String? = null) {
+        val targetCity = preferredCity?.trim()?.takeIf { it.isNotBlank() }
+            ?: effectiveWeatherCity.value.trim().ifBlank { "Bengaluru" }
+        val normalized = targetCity.lowercase()
+        val alreadyLoadedForCity = lastLoadedWeatherCity == normalized && _weatherState.value is UiState.Success
+        val alreadyLoadingForCity = lastLoadedWeatherCity == normalized && activeWeatherJob?.isActive == true
+        if (alreadyLoadedForCity || alreadyLoadingForCity) return
+        fetchWeatherInternal(city = targetCity, forceRefresh = false)
+    }
+
+    fun selectWeatherCity(city: String) {
+        val cleanCity = city.trim().take(60)
+        if (cleanCity.isBlank()) return
+        _selectedWeatherCity.value = cleanCity
+        fetchWeatherInternal(city = cleanCity, forceRefresh = false)
+    }
+
+    fun refreshWeatherForecast(cityOverride: String? = null, forceRefresh: Boolean = true) {
+        val targetCity = cityOverride?.trim()?.takeIf { it.isNotBlank() }
+            ?: effectiveWeatherCity.value.trim().ifBlank { "Bengaluru" }
+        if (forceRefresh) {
+            when (val decision = rateLimits.weatherRefresh.tryAcquire()) {
+                is RateLimitDecision.Blocked -> {
+                    _statusBanner.value = "Forecast refreshed recently. Please wait ${decision.retryAfterSeconds}s."
+                    return
+                }
+                is RateLimitDecision.Allowed -> Unit
+            }
+        }
+        if (cityOverride != null && cityOverride.isNotBlank()) {
+            _selectedWeatherCity.value = targetCity
+        }
+        fetchWeatherInternal(city = targetCity, forceRefresh = forceRefresh)
+    }
+
+    private fun fetchWeatherInternal(city: String, forceRefresh: Boolean) {
+        activeWeatherJob?.cancel()
+        lastLoadedWeatherCity = city.lowercase()
+        _weatherState.value = UiState.Loading
+        activeWeatherJob = viewModelScope.launch {
+            val result = weatherRepository.fetchForecastForCity(city = city, forceRefresh = forceRefresh)
+            result.onSuccess { snapshot ->
+                _weatherState.value = UiState.Success(snapshot)
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                _weatherState.value = UiState.Error(
+                    safeUserErrorMessage(
+                        e,
+                        "Unable to load weather forecast for $city. Check your connection and retry."
+                    )
+                )
+            }
+        }
+    }
+
+    fun scheduleSmartDailyRecommendation(
+        rec: SmartDailyOutfitRecommendation,
+        onScheduled: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val existingEntries = (plannerState.value as? UiState.Success)?.data.orEmpty()
+            val matchingExisting = existingEntries.firstOrNull {
+                it.dateKey == rec.dateKey &&
+                    (it.outfitId == rec.outfit.id || it.outfitTitle == rec.outfit.title)
+            }
+            val notes = buildString {
+                if (rec.weather != null) {
+                    append("${rec.city} ${rec.weather.tempRangeLabel} ${rec.weather.condition.label}")
+                    if (rec.weather.precipitationProbPct >= 25) {
+                        append(" (${rec.weather.precipitationProbPct}% rain)")
+                    }
+                    append(" · ")
+                }
+                append(rec.fabricAdvisory)
+            }.take(300)
+
+            val entry = (matchingExisting ?: PlannerEntry()).copy(
+                dateKey = rec.dateKey,
+                occasion = rec.outfit.occasion.take(80),
+                outfitId = rec.outfit.id,
+                outfitTitle = rec.outfit.title,
+                garmentIds = rec.outfit.garmentIds,
+                notes = notes
+            )
+            dataSource.savePlannerEntry(currentUserId, entry)
+                .onSuccess {
+                    _statusBanner.value = "Scheduled \"${rec.outfit.title}\" for ${rec.dateKey}."
+                    onScheduled()
+                }
+                .onFailure { e ->
+                    _statusBanner.value = safeUserErrorMessage(e, "Could not schedule recommended look.")
+                }
         }
     }
 
@@ -1003,6 +1162,15 @@ class MainViewModel(
         ownedSareeName: String? = null,
         onRecommendationReady: (BlouseAiDesignRecommendation) -> Unit = {}
     ) {
+        when (val decision = rateLimits.aiBlouse.tryAcquire()) {
+            is RateLimitDecision.Blocked -> {
+                _blouseAiState.value = BlouseAiUiState.Error(
+                    "Too many blouse requests right now. Please wait ${decision.retryAfterSeconds}s and try again."
+                )
+                return
+            }
+            is RateLimitDecision.Allowed -> Unit
+        }
         activeBlouseAiJob?.cancel()
         val profile = (profileState.value as? UiState.Success)?.data
         val city = profile?.climateCity?.takeIf { it.isNotBlank() } ?: "Bengaluru"
@@ -1019,17 +1187,89 @@ class MainViewModel(
                 _blouseAiState.value = BlouseAiUiState.Success(recommendation)
                 onRecommendationReady(recommendation)
             } catch (e: TimeoutCancellationException) {
-                Log.w(TAG, "Blouse AI match timed out", e)
+                if (BuildConfig.DEBUG) Log.w(TAG, "Blouse AI match timed out", e)
                 _blouseAiState.value = BlouseAiUiState.Error(
                     "Zari AI timed out while matching fabrics and borders. Please check your connection and retry."
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Blouse AI customization failed", e)
+                if (isQuotaFailure(e)) {
+                    rateLimits.aiBlouse.recordServerBackoff(15_000L)
+                }
+                if (BuildConfig.DEBUG) {
+                    Log.e(TAG, "Blouse AI customization failed", e)
+                } else {
+                    Log.e(TAG, "Blouse AI customization failed (${e.javaClass.simpleName})")
+                }
                 val reason = safeUserErrorMessage(e, "network or verification issue")
                 _blouseAiState.value = BlouseAiUiState.Error(
                     "Unable to generate AI blouse pairing ($reason). Tap Retry to try again."
+                )
+            }
+        }
+    }
+
+    fun resetColorHarmonyState() {
+        activeColorHarmonyJob?.cancel()
+        activeColorHarmonyJob = null
+        _colorHarmonyState.value = ColorHarmonyUiState.Idle
+    }
+
+    fun analyzeStudioColorHarmony(
+        topGarment: Garment,
+        bottomGarment: Garment,
+        skinTone: IndianSkinToneProfile,
+        seasonPalette: SeasonalColorPalette,
+        occasion: String
+    ) {
+        when (val decision = rateLimits.aiColorHarmony.tryAcquire()) {
+            is RateLimitDecision.Blocked -> {
+                _colorHarmonyState.value = ColorHarmonyUiState.Error(
+                    "Too many color checks right now. Please wait ${decision.retryAfterSeconds}s and try again."
+                )
+                return
+            }
+            is RateLimitDecision.Allowed -> Unit
+        }
+        activeColorHarmonyJob?.cancel()
+        val pairKey = "${topGarment.id}|${bottomGarment.id}|${skinTone.id}|${seasonPalette.id}"
+        val profile = (profileState.value as? UiState.Success)?.data
+        val city = profile?.climateCity?.takeIf { it.isNotBlank() } ?: "Bengaluru"
+        _colorHarmonyState.value = ColorHarmonyUiState.Analyzing
+        activeColorHarmonyJob = viewModelScope.launch {
+            try {
+                val result = aiService.analyzeColorHarmony(
+                    topGarment = topGarment,
+                    bottomGarment = bottomGarment,
+                    skinTone = skinTone,
+                    seasonPalette = seasonPalette,
+                    occasion = occasion,
+                    climateCity = city
+                )
+                _colorHarmonyState.value = ColorHarmonyUiState.Success(
+                    result = result,
+                    pairKey = pairKey
+                )
+            } catch (e: TimeoutCancellationException) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "Color harmony AI timed out", e)
+                _colorHarmonyState.value = ColorHarmonyUiState.Error(
+                    "Zari AI timed out while checking color harmony. Please check your connection and retry."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isQuotaFailure(e)) {
+                    rateLimits.aiColorHarmony.recordServerBackoff(15_000L)
+                }
+                if (BuildConfig.DEBUG) {
+                    Log.e(TAG, "Color harmony AI analysis failed", e)
+                } else {
+                    Log.e(TAG, "Color harmony AI analysis failed (${e.javaClass.simpleName})")
+                }
+                val reason = safeUserErrorMessage(e, "network or verification issue")
+                _colorHarmonyState.value = ColorHarmonyUiState.Error(
+                    "Unable to analyze color harmony ($reason). Tap Retry to try again."
                 )
             }
         }
@@ -1073,6 +1313,15 @@ class MainViewModel(
             )
             return
         }
+        when (val decision = rateLimits.aiVision.tryAcquire()) {
+            is RateLimitDecision.Blocked -> {
+                _recognitionState.value = RecognitionUiState.Failed(
+                    "Photo scan rate limit reached. Please wait ${decision.retryAfterSeconds}s before scanning another photo."
+                )
+                return
+            }
+            is RateLimitDecision.Allowed -> Unit
+        }
         viewModelScope.launch {
             _recognitionState.value = RecognitionUiState.Analyzing
             try {
@@ -1081,7 +1330,14 @@ class MainViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI garment recognition failed", e)
+                if (isQuotaFailure(e)) {
+                    rateLimits.aiVision.recordServerBackoff(20_000L)
+                }
+                if (BuildConfig.DEBUG) {
+                    Log.e(TAG, "AI garment recognition failed", e)
+                } else {
+                    Log.e(TAG, "AI garment recognition failed (${e.javaClass.simpleName})")
+                }
                 _recognitionState.value = RecognitionUiState.Failed(
                     safeUserErrorMessage(e, "AI recognition failed. Please fill garment attributes manually.")
                 )
@@ -1112,14 +1368,56 @@ class MainViewModel(
         sendAiSaathiMessage(prompt, selectedOccasion = lastUserOccasion)
     }
 
+    private fun startAiCooldownCountdown(durationMs: Long) {
+        aiCooldownJob?.cancel()
+        if (durationMs <= 0L) {
+            _aiCooldownSeconds.value = 0
+            return
+        }
+        aiCooldownJob = viewModelScope.launch {
+            var remainingMs = durationMs
+            while (remainingMs > 0L) {
+                val secs = kotlin.math.ceil(remainingMs / 1000.0).toInt().coerceAtLeast(1)
+                _aiCooldownSeconds.value = secs
+                val step = minOf(1_000L, remainingMs)
+                delay(step)
+                remainingMs = rateLimits.aiChat.remainingCooldownMs()
+            }
+            _aiCooldownSeconds.value = 0
+        }
+    }
+
+    private fun isQuotaFailure(error: Throwable): Boolean =
+        generateSequence(error) { it.cause }.any { it is QuotaExceededException } ||
+            error.message?.contains("429") == true ||
+            error.message?.contains("RESOURCE_EXHAUSTED", ignoreCase = true) == true
+
     fun sendAiSaathiMessage(promptText: String, selectedOccasion: String? = null) {
-        val trimmed = promptText.trim()
-        if (trimmed.isBlank() || _isAiStreaming.value) return
+        val cleanDisplayPrompt = redactSensitivePii(promptText).trim().take(600)
+        if (cleanDisplayPrompt.isBlank() || _isAiStreaming.value) return
+
+        when (val decision = rateLimits.aiChat.tryAcquire()) {
+            is RateLimitDecision.Blocked -> {
+                startAiCooldownCountdown(decision.retryAfterMs)
+                val notice = when (decision.reason) {
+                    RateLimitBlockReason.SERVER_BACKOFF ->
+                        "AI quota cooldown active — ready in ${decision.retryAfterSeconds}s."
+                    RateLimitBlockReason.WINDOW_QUOTA_EXCEEDED ->
+                        "Styling rate limit reached (8 requests/min) — ready in ${decision.retryAfterSeconds}s."
+                    RateLimitBlockReason.TOO_FAST ->
+                        "Please wait ${decision.retryAfterSeconds}s before sending your next message."
+                }
+                _statusBanner.value = notice
+                return
+            }
+            is RateLimitDecision.Allowed -> Unit
+        }
+
         val activeOccasion = (selectedOccasion ?: _selectedAiOccasion.value)
             .trim()
             .takeIf { it.isNotBlank() && !it.equals("All", ignoreCase = true) }
 
-        lastUserPrompt = trimmed
+        lastUserPrompt = cleanDisplayPrompt
         lastUserOccasion = activeOccasion
 
         val garments = (garmentsState.value as? UiState.Success)?.data.orEmpty()
@@ -1127,7 +1425,7 @@ class MainViewModel(
         val userMsg = AiChatMessage(
             id = "u_${UUID.randomUUID()}",
             isUser = true,
-            text = trimmed,
+            text = cleanDisplayPrompt,
             occasionTag = activeOccasion
         )
         val assistantMsgId = "a_${UUID.randomUUID()}"
@@ -1145,7 +1443,7 @@ class MainViewModel(
         activeAiJob = viewModelScope.launch {
             try {
                 aiService.streamStylistReply(
-                    userPrompt = trimmed,
+                    userPrompt = cleanDisplayPrompt,
                     history = priorHistory,
                     wardrobe = garments,
                     profile = profile,
@@ -1161,7 +1459,7 @@ class MainViewModel(
                     }
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.w(TAG, "Zari AI streaming timed out", e)
+                if (BuildConfig.DEBUG) Log.w(TAG, "Zari AI streaming timed out", e)
                 updateAssistantMessage(
                     messageId = assistantMsgId,
                     rawText = "Zari AI timed out while waiting for Gemini. Check your connection and tap Retry Request.",
@@ -1180,7 +1478,16 @@ class MainViewModel(
                 }
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Zari AI chat failed", e)
+                if (isQuotaFailure(e)) {
+                    val serverBackoffMs = 20_000L
+                    rateLimits.aiChat.recordServerBackoff(serverBackoffMs)
+                    startAiCooldownCountdown(serverBackoffMs)
+                }
+                if (BuildConfig.DEBUG) {
+                    Log.e(TAG, "Zari AI chat failed", e)
+                } else {
+                    Log.e(TAG, "Zari AI chat failed (${e.javaClass.simpleName})")
+                }
                 val reason = safeUserErrorMessage(e, "network or verification error")
                 updateAssistantMessage(
                     messageId = assistantMsgId,
@@ -1204,89 +1511,26 @@ class MainViewModel(
         isFinal: Boolean,
         isError: Boolean
     ) {
-        val cleanValidIdsSet = garments.filter { !it.archived && !it.inLaundry }.map { it.id }.toSet()
-        val catalogIdsSet = CatalogData.products.map { it.id }.toSet()
-        val lines = rawText.lines()
-
-        val outfitLine = if (!isError) lines.lastOrNull { it.trim().startsWith("OUTFIT_IDS:") } else null
-        val missingLine = if (!isError) lines.lastOrNull { it.trim().startsWith("MISSING_PIECES:") } else null
-        val compareLine = if (!isError) lines.lastOrNull { it.trim().startsWith("COMPARE_PRODUCT:") } else null
-        val followUpsLine = if (!isError) lines.lastOrNull { it.trim().startsWith("FOLLOW_UPS:") } else null
-
-        val cleanText = lines.filterNot {
-            it == outfitLine || it == missingLine || it == compareLine || it == followUpsLine
-        }.joinToString("\n").trim()
-
-        var parsedIds = emptyList<String>()
-        var parsedTitle: String? = null
-        var parsedOccasion: String? = null
-        if (outfitLine != null) {
-            outfitLine.split("|").forEach { seg ->
-                val trimmed = seg.trim()
-                when {
-                    trimmed.startsWith("OUTFIT_IDS:") -> {
-                        parsedIds = trimmed.removePrefix("OUTFIT_IDS:")
-                            .split(",")
-                            .map { it.trim() }
-                            .filter { it in cleanValidIdsSet }
-                            .distinct()
-                    }
-                    trimmed.startsWith("TITLE:") -> parsedTitle = trimmed.removePrefix("TITLE:").trim()
-                    trimmed.startsWith("OCCASION:") -> parsedOccasion = trimmed.removePrefix("OCCASION:").trim()
-                }
-            }
-        }
-
-        // Repair completed AI look only when Gemini emitted OUTFIT_IDS but referenced a laundry/archived/invalid ID
-        if (!isError && isFinal && (parsedIds.size == 1 || (outfitLine != null && parsedIds.isEmpty())) && cleanValidIdsSet.size >= 2) {
-            val repaired = OutfitEngine.generateDailyRecommendations(
-                garments = garments,
-                profile = profile,
-                occasionFilter = parsedOccasion ?: lastUserOccasion
-            ).firstOrNull()
-            if (repaired != null) {
-                parsedIds = repaired.garmentIds.filter { it in cleanValidIdsSet }
-                if (parsedTitle.isNullOrBlank()) parsedTitle = repaired.title
-                if (parsedOccasion.isNullOrBlank()) parsedOccasion = repaired.occasion
-            }
-        }
-
-        val parsedMissing = missingLine?.trim()
-            ?.removePrefix("MISSING_PIECES:")
-            ?.split(";")
-            ?.map { it.trim() }
-            ?.filter { it.isNotBlank() && !it.equals("None", ignoreCase = true) }
-            ?.take(6)
-            .orEmpty()
-
-        val parsedCompareId = compareLine?.trim()
-            ?.removePrefix("COMPARE_PRODUCT:")
-            ?.trim()
-            ?.takeIf { it in catalogIdsSet }
-
-        val parsedFollowUps = followUpsLine?.trim()
-            ?.removePrefix("FOLLOW_UPS:")
-            ?.split(";")
-            ?.map { it.trim() }
-            ?.filter { it.isNotBlank() }
-            ?.take(3)
-            .orEmpty()
-            .ifEmpty {
-                if (isFinal && !isError) listOf("Make it more festive", "What is missing in my wardrobe?", "Swap footwear")
-                else emptyList()
-            }
+        val parsed = ZariAiResponseParser.parse(
+            rawText = rawText,
+            garments = garments,
+            profile = profile,
+            fallbackOccasion = lastUserOccasion,
+            isFinal = isFinal,
+            isError = isError
+        )
 
         _chatMessages.update { msgs ->
             msgs.map { m ->
                 if (m.id == messageId) {
                     m.copy(
-                        text = cleanText,
-                        suggestedGarmentIds = parsedIds,
-                        suggestedOutfitTitle = parsedTitle,
-                        suggestedOccasion = parsedOccasion,
-                        compareProductId = parsedCompareId,
-                        missingPieces = parsedMissing,
-                        suggestedFollowUps = parsedFollowUps,
+                        text = parsed.cleanText,
+                        suggestedGarmentIds = parsed.suggestedGarmentIds,
+                        suggestedOutfitTitle = parsed.suggestedOutfitTitle,
+                        suggestedOccasion = parsed.suggestedOccasion,
+                        compareProductId = parsed.compareProductId,
+                        missingPieces = parsed.missingPieces,
+                        suggestedFollowUps = parsed.suggestedFollowUps,
                         isError = isError
                     )
                 } else m
@@ -1294,11 +1538,47 @@ class MainViewModel(
         }
     }
 
-    suspend fun exportAllDataJson(): Result<String> = dataSource.exportUserDataJson(currentUserId)
+    suspend fun exportAllDataJson(): Result<String> {
+        when (val decision = rateLimits.dataExport.tryAcquire()) {
+            is RateLimitDecision.Blocked -> {
+                return Result.failure(
+                    IllegalStateException("Export rate limit reached. Please wait ${decision.retryAfterSeconds}s before exporting again.")
+                )
+            }
+            is RateLimitDecision.Allowed -> Unit
+        }
+        return dataSource.exportUserDataJson(currentUserId)
+    }
 
     suspend fun deleteAccountData(): Result<Unit> =
         dataSource.deleteAllUserData(currentUserId)
-            .onSuccess { prefsStore.clearAll() }
+            .onSuccess {
+                activeAiJob?.cancel()
+                activeAiJob = null
+                activeBlouseAiJob?.cancel()
+                activeBlouseAiJob = null
+                activeColorHarmonyJob?.cancel()
+                activeColorHarmonyJob = null
+                _colorHarmonyState.value = ColorHarmonyUiState.Idle
+                activeWeatherJob?.cancel()
+                activeWeatherJob = null
+                lastLoadedWeatherCity = null
+                _selectedWeatherCity.value = null
+                _weatherState.value = UiState.Loading
+                aiCooldownJob?.cancel()
+                aiCooldownJob = null
+                _isAiStreaming.value = false
+                _aiCooldownSeconds.value = 0
+                lastUserPrompt = null
+                lastUserOccasion = null
+                _chatMessages.value = listOf(initialAiWelcomeMessage())
+                _todayOutfitOverrides.value = emptyMap()
+                clearStudioDraft()
+                clearOutfitPreview()
+                _recentlyViewedProductIds.value = emptyList()
+                rateLimits.resetAll()
+                prefsStore.clearAll()
+            }
 
     private companion object {
         const val TAG = "MainViewModel"
